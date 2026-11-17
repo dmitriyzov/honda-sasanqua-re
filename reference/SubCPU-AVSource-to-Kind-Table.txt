@@ -1,0 +1,62 @@
+Sub-CPU AV-source-ID -> source-kind table; 6-byte records {kind, av_id, b2..b5}; GADISP state per FUN_0003d5d4
+  @0x16306  kind=0x07 id=0x11 FM               rest=01 01 01 01  -> state 1
+  @0x1630c  kind=0x07 id=0x17                  rest=01 11 00 00  -> state 1
+  @0x16312  kind=0x0a id=0x14 ?                rest=01 11 01 01  -> state 3
+  @0x16318  kind=0x0a id=0x18                  rest=01 21 00 00  -> state 3
+  @0x1631e  kind=0x0b id=0x15 ?                rest=01 21 01 01  -> state 3
+  @0x16324  kind=0x0b id=0x19                  rest=01 f0 ff 00  -> state 3
+  @0x1632a  kind=0x25 id=0x16 ?                rest=01 f1 01 02  -> state 3
+  @0x16330  kind=0x26 id=0x1a                  rest=01 f1 02 02  -> state 1
+  @0x16336  kind=0x26 id=0x1b                  rest=01 f2 01 02  -> state 1
+  @0x1633c  kind=0x26 id=0x1c                  rest=01 f2 02 02  -> state 1
+  @0x16342  kind=0x26 id=0x1d                  rest=01 f3 01 02  -> state 1
+  @0x16348  kind=0x26 id=0x1e                  rest=01 f3 02 02  -> state 1
+  @0x1634e  kind=0x26 id=0x1f                  rest=21 00 ff 01  -> state 1
+  @0x16354  kind=0x0c id=0xc6                  rest=21 01 ff 04  -> state 4
+  @0x1635a  kind=0x0c id=0x38                  rest=21 02 ff 04  -> state 4
+  @0x16360  kind=0x0c id=0x32 CD               rest=21 03 ff 04  -> state 4
+  @0x16366  kind=0x0e id=0x33                  rest=21 11 ff 04  -> state 4
+  @0x1636c  kind=0x0d id=0x34                  rest=21 13 ff 04  -> state 4
+  @0x16372  kind=0x0d id=0x35                  rest=24 00 ff 01  -> state 4
+  @0x16378  kind=0x0f id=0xc7                  rest=24 03 ff 04  -> state 6
+  @0x1637e  kind=0x0f id=0x63 USB audio        rest=24 04 ff 04  -> state 6
+  @0x16384  kind=0x0f id=0x64 USB video        rest=24 11 ff 04  -> state 6
+  @0x1638a  kind=0x10 id=0x75 iPod             rest=24 20 ff 04  -> state 7
+  @0x16390  kind=0x11 id=0xb0 Pandora USB      rest=24 21 ff 01  -> state 9
+  @0x16396  kind=0x10 id=0xc8                  rest=24 22 ff 01  -> state 7
+  @0x1639c  kind=0x11 id=0xca                  rest=26 00 ff 01  -> state 9
+  @0x163a2  kind=0x12 id=0xc9                  rest=26 01 ff 04  -> state 8
+  @0x163a8  kind=0x12 id=0x76 BT audio         rest=26 10 ff 04  -> state 8
+  @0x163ae  kind=0x13 id=0xb1                  rest=26 11 ff 04  -> state 10
+  @0x163b4  kind=0x10 id=0xdd iPod BT          rest=26 12 ff 04  -> state 7
+  @0x163ba  kind=0x10 id=0xde iPod HDMI        rest=26 13 ff 04  -> state 7
+  @0x163c0  kind=0x11 id=0xdf Pandora HDMI     rest=31 00 ff 00  -> state 9
+  @0x163c6  kind=0x21 id=0x61 AUX              rest=31 01 ff 04  -> state 5
+  @0x163cc  kind=0x14 id=0xa1 HDMI             rest=31 02 ff 00  -> state 5
+  @0x163d2  kind=0x22 id=0xa2                  rest=31 03 ff 01  -> state 5
+  @0x163d8  kind=0x21 id=0xc2                  rest=31 04 ff 01  -> state 5
+  @0x163de  kind=0x14 id=0xc4                  rest=31 05 ff 01  -> state 5
+  @0x163e4  kind=0x22 id=0xc3                  rest=41 00 ff 01  -> state 5
+  @0x163ea  kind=0x15 id=0xcf                  rest=41 01 ff 04  -> state 11
+  @0x163f0  kind=0x15 id=0xce                  rest=51 00 ff 01  -> state 11
+  @0x163f6  kind=0x16 id=0xd1                  rest=51 01 ff 04  -> state 11
+  @0x163fc  kind=0x16 id=0xd2                  rest=51 02 ff 04  -> state 11
+  @0x16402  kind=0x17 id=0xd3                  rest=51 03 ff 04  -> state 12
+  @0x16408  kind=0x16 id=0xd6                  rest=51 04 ff 04  -> state 11
+  @0x1640e  kind=0x16 id=0xda MirrorLink HSML  rest=51 05 ff 04  -> state 11
+  @0x16414  kind=0x24 id=0xdb RealVNC          rest=51 06 ff 04  -> state 11
+  @0x1641a  kind=0x24 id=0xdc                  rest=52 00 ff 01  -> state 11
+  @0x16420  kind=0x23 id=0xf0                  rest=52 01 ff 04  -> state 11
+  @0x16426  kind=0x23 id=0xd7                  rest=52 02 ff 04  -> state 11
+  @0x1642c  kind=0x23 id=0xd8                  rest=52 03 ff 04  -> state 11
+  @0x16432  kind=0x23 id=0xd9                  rest=61 00 ff 01  -> state 11
+  @0x16438  kind=0x16 id=0xf2                  rest=61 01 ff 04  -> state 11
+  @0x1643e  kind=0x16 id=0xf3 CarPlay USB      rest=61 02 ff 04  -> state 11
+  @0x16444  kind=0x16 id=0xf4 CarPlay WiFi     rest=61 03 ff 04  -> state 11
+  @0x1644a  kind=0x17 id=0xf5 CarPlay alert    rest=80 15 01 00  -> state 12
+  @0x16450  kind=0x18 id=0x51                  rest=80 15 00 01  -> state 12
+  @0x16456  kind=0x18 id=0x52                  rest=80 19 01 04  -> state 12
+  @0x1645c  kind=0x1d id=0xa4                  rest=80 19 00 01  -> state 12
+  @0x16462  kind=0x1d id=0xa7                  rest=80 55 01 04  -> state 12
+  @0x16468  kind=0x1f id=0xa5                  rest=80 55 00 01  -> state 12
+  @0x1646e  kind=0x1f id=0xc5                  rest=f8 1a 03 00  -> state 12

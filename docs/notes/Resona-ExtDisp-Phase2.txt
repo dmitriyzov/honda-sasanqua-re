@@ -1,0 +1,113 @@
+ExtDisp data flow and field structure - Phase 2
+================================================
+Static analysis, 2026-11-11 (Claude). No firmware modified. Builds on Resona-Protocol-Phase1.txt.
+Raw outputs: analysis/Player-ExtDisp-TrackInfo-Callers.txt, Player-ExtDisp-Region-Decomp.txt,
+  Player-ExtDisp-InfoObjects-Decomp.txt, Player-ExtDisp-Request-Handlers-Decomp.txt,
+  AV-RN_ExtDisp-Hub-Stubs.txt, AV-ExtDisp-Source-Notify-Decomp.txt
+New scripts: GhidraScripts/python/{sh4_funcstart,sh4_starts_range,msvc_vtables}.py
+(Player functions in 0x34a00-0x37800 and 0x69800-0x6e400 were created on the fly in a
+read-only session; they are NOT saved in the Ghidra project.)
+
+1. How Player feeds the iMID (sub-CPU RN_GADISP)
+------------------------------------------------
+  source player -> UIExtDispService (vtable entries @0x34fc2c..0x34fcb8)
+                -> UIExtDisp_<src>Cache  (stores the latest struct verbatim)
+                -> per-field loop -> RN_ExtDisp_<src> f5 stub -> GADISP
+
+  * Text goes out ONE FIELD PER MESSAGE. The struct always has its full layout, plus a
+    selector that says which field is valid in this message:
+      iPod  : u32 bitmask, 9 bits 0x1..0x100   (handlers FUN_00036300 change-driven,
+              FUN_0003741c request-driven; getter FUN_0006da5c, setter FUN_0006dc9c)
+      BTA   : u8 kind 0..3, or 0xff = all      (handler FUN_00035b00; getter FUN_0006badc,
+              setter FUN_0006bca4)
+      AudioFile: u8 kind 0..6                   (handler FUN_000357e0; getter FUN_0006a950)
+  * GADISP can also ask for fields: RNApp_ExtDisp_iPod vtable 0x34bc14 methods 1-3
+    (iPod f1/f3/f4) and RNApp_ExtDisp_BTA 0x34bbf4 (BTA f1/f3/f4) forward to
+    UIExtDispService virtuals (BTA: +0x1b4/+0x1bc/+0x1c4). FUN_0003741c(mask) answers a
+    request by sending each requested iPod field.
+
+2. Field slots
+--------------
+iPod track struct (serializer FUN_002cb924; same layout used by iPodPlayerParts GetTrackInfo
+FUN_0021e684, which pre-fills five string objects, a {u16,u8,u8} = 0xffff/ff/ff and six
+u32 = 0xffffffff):
+  [0] u32            (copied to cache +0x124)
+  [1] u32 field mask (which field is valid in this message)
+  [2..6] 5 text blobs   masks: [5]=0x2, [4]=0x4, [3]=0x8, [2]=0x10, [6]=0x40
+  [7..12] 6 x u32       mask 0x80 (copied as three 64-bit pairs)
+  [13] {u16,u8,u8}      mask 0x1 (date-like: year/month/day?)
+  [14] bool             mask 0x20
+  [15] blob             mask 0x100
+  Tentative labels: the NEventWatcher GetTrackInfo response has exactly Title, AlbumName,
+  ArtistName, Genre, Composer, TotalTime, HasArtwork, ReleaseDate. That fits 5 text slots
+  + bool (HasArtwork, 0x20) + date (ReleaseDate, 0x1). Which text slot is which is NOT proven.
+
+BTA track struct (FUN_002caa0c / setter FUN_0006bca4):
+  u16, u32 x4, u8 kind, 4 text blobs (kind 0..3 -> cache +0x68/+0x6c/+0x70/+0x74), {u16,u8,u8}
+  Tentative: AVRCP-style Title/Artist/Album/Genre; order NOT proven.
+
+AudioFile track struct (FUN_002c9e50): kind 0 = numeric block (10 x u32); kinds 1..6 = six
+  text blobs (cache +0x98..+0xac). Likely title/artist/album/genre/folder/file; NOT proven.
+
+3. Source selection (RN_ExtDisp hub, part 0x34, AV.exe = site 1)
+---------------------------------------------------------------
+Stubs in AV.exe:
+  f0 FUN_00060038: u8 position, 5-byte source record (3 raw bytes + u8 + u8), bool
+  f1 FUN_000600d8: u8
+  f2 FUN_00060134: u8 position, u32 count, count x 5-byte source records (max 0x2b)
+  f3 FUN_000601dc: u8, u8, 8 raw bytes
+Callers: FUN_00059b04 (current source changed; position = 1/2/3 from object +0x50; it also
+forwards the first 3 record bytes elsewhere) and FUN_00059cb4 (source list).
+=> GADISP is told the current source explicitly. It very likely uses that to choose between
+   a source's text (iPod/BTA/AudioFile notifies) and CarPlay's status ("Apps").
+   The 5-byte record's values (e.g. the CarPlay one) are not decoded yet.
+
+4. What this means for the patch
+--------------------------------
+Option A (no sub-CPU change): while CarPlay plays, send RN_ExtDisp_iPod (or _BTA) f0/f2 status
+  plus one f5 per text field, AND have the hub f0 report the matching source record
+  (iPod/BTA) instead of CarPlay. Risk: AV.exe/AMM state, and GADISP may cross-check
+  other sources' state.
+Option B: keep the CarPlay source record and check (Phase 3) whether GADISP has any text path
+  for CarPlay. RN_ExtDispCarPlay has only status, so this probably needs a sub-CPU change.
+Labelling shortcut: the eventual test build can send distinct strings in each slot
+  ("S2","S3",...) and read the iMID. That settles the labels in one test.
+
+5. Next
+-------
+* Decode the 5-byte source records: AudioModeManager (part 0x17) source IDs, including the
+  CarPlay one (CarPlay.exe logs RN_DIRECT_SOURCE_CARPLAY_USB).
+* Phase 3: GADISP in the sub-CPU. How does it use the hub f0 record, and which kinds/masks
+  does it request and display?
+* Logs: hub f0 at CarPlay vs USB start would give the record bytes directly, if logged.
+
+6. Source IDs (added 2026-11-11)
+--------------------------------
+Full table: analysis/AV-AudioSource-ID-Table.txt (AV.exe AudioSourceClassTable @0xbcb90,
+lookup FUN_0001a6a4, ctor FUN_0001a738; entry = {u8 id, u32 class_idx, u32 group, u32 category}).
+
+  source                 id    group  category
+  FM                     0x11  0x00   0x17
+  CD (CDDA)              0x32  0x04   0xc6
+  AUX                    0x61  0x0d   0xc2
+  USB audio files        0x63  0x05   0xc7
+  USB video files        0x64  0x05   0xc7
+  iPod music (USB)       0x75  0x06   0xc8
+  iPod music over BT     0xdd  0x06   0xc8
+  iPod music over HDMI   0xde  0x06   0xc8
+  Bluetooth audio        0x76  0x07   0x76
+  Pandora USB/HDMI       0xb0/0xdf 0x08 0xca
+  MirrorLink HSML/VNC    0xda/0xdb 0x10 0xd1
+  CarPlay USB            0xf3  0x10   0xf2
+  CarPlay WiFi           0xf4  0x10   0xf2
+  CarPlay alert          0xf5  0x15   0xff
+  (0xc2..0xca, 0xd1, 0xf2 look like category pseudo-sources with no class.)
+
+CarPlay is in group 0x10 with the MirrorLink projection sources, which fits the iMID's "Apps".
+
+Source record: AV.exe logs the AudioModeManager mode as
+  "[AVSystem]OnRN_AudioModeManager_NotifyMode(source=%02x,%02x,%02x)" (FUN_0002f9dc)
+so the record starts {source_id, ?, ?}. The hub f0 sends these 3 bytes plus 2 more
+(UIAVSystem_AudioOperator vtable 0xd0cd4 slot 47 -> FUN_00059b04 -> FUN_00060038).
+Expected: CarPlay = f3 .. .., iPod = 75 .. .., USB files = 63 .. .., BT = 76 .. ..
+Bytes 1-2 and the last two record bytes are not decoded yet; the logs should show them.

@@ -1,0 +1,76 @@
+BUILD RECORD — SwUpdate-cam2048.mef  (2026-11-16)
+==================================================
+Backup-camera exit delay 300 ms -> 2048 ms, delivered as a USB package that does NOT touch the
+V850 sub-CPU and does NOT replace the updater. Stock SwUpdate.mef was never modified.
+
+PIPELINE (all tools in GhidraScripts/python/, each writes a new file, never in place)
+--------------------------------------------------------------------------------------
+  1. camera_exitdelay_patch.py SwUpdate.mef --ms 2048 --out work1.mef
+  2. mef_drop_sections.py      work1.mef w2.mef SYS_INF LDA_INF
+  3. mef_repack.py             w2.mef w3.mef        # fixes the ASCII NAVI checksum
+  4. mef_sync_bintoc.py        w3.mef w4.mef        # carries it into the binary record @0x404
+  5. mef_repack.py             w4.mef SwUpdate-cam2048.mef   # fixes the header checksum again
+ORDER MATTERS: repack BEFORE sync, then repack again. Syncing first copies the stale value
+(hit this exact bug during the build). mef_sync_bintoc.py and mef_drop_sections.py are new;
+mef_drop_sections refuses to drop NAVI_INF and aborts if the file size would change.
+
+RESULT: 139 bytes differ from stock, and only TWO are outside the 4 KB header
+-----------------------------------------------------------------------------
+  0x0323ac40  4b -> 08    mov #75,r5  ->  mov #8,r5
+  0x0323ac48  08 -> 18    shll2 r5    ->  shll8 r5      => 8 * 256 = 2048 ms
+Header changes: header checksum @0x00; NAVI checksum in both copies (ASCII 0x73b, binary
+record 0x414); SYS_INF line 0x74e..0x782 and LDA_INF line 0x784..0x7bf blanked with spaces
+(CRLF preserved, same length); binary records @0x424 (SYS) and @0x444 (LDA) zeroed.
+The SYS payload (0x4ad4800..0x4c3fb00) and LDA payload (0x4c40000..0x4e97a7b) are BYTE-IDENTICAL
+to stock - dead space nothing points at any more. File size unchanged: 210,535,935 bytes.
+
+VERIFICATION (all pass on the final file)
+------------------------------------------
+  mef_repack.py      --verify : filesize + NAVI + SSI + 3x DATA + header  all ok
+  mef_sync_bintoc.py --verify : 0 mismatches between the ASCII and binary TOCs
+  camera_exitdelay_patch.py --verify : "mov #8,r5 ; shift x256 => exit delay 2048 ms"
+  mef_drop_sections.py --list : 5 entries (NAVI, SSI, DATA x3). No SYS_INF, no LDA_INF.
+  Header text now reads:
+    [MODULE_0]\r\nNAVI_INF=...,0x879bd558,0x1,0x12000000\r\n<52 spaces>\r\n<59 spaces>\r\nSSI_INF=...
+  sha256 SwUpdate-cam2048.mef = b7730b1ed65affc6dfd9082d37ac776ca26975f1d46769575753398c271f7085
+  sha256 SwUpdate.mef (stock, unchanged) = 626db10246e4899b865fe9cf1151e70e1fc27c24de185a8395b2b25fbd78adc4
+
+WHAT WILL BE WRITTEN
+---------------------
+  NAVI  74.8 MiB -> internal SD   (contains HMIManager.exe, the patch)
+  SSI   12.9 MiB -> internal SD
+  DATA  76.0 + 33.2 MiB -> internal SD,  DATA2 0.02 MiB -> NOR
+  NOT written: SYS (V850 sub-CPU, serial download) and LDA (LoadingApp.exe, the updater itself)
+So the updater that performs any recovery stays untouched in NOR, while everything modified is
+on the SD. ~197 MiB total.
+
+ROLLBACK
+--------
+Stock SwUpdate.mef on a USB stick, re-flashed the same way. It is hash-verified intact and
+recorded in analysis/BASELINE_SHA256.txt.
+
+TEST PROTOCOL (in this order; the car stationary, somewhere safe)
+------------------------------------------------------------------
+  1. Select R and hold it ~10 s. Does the picture stay live the whole time, or go black
+     part-way?  -> answers whether the sub-CPU cuts CAMERA_VCC on its own timer.
+  2. R -> D, watch. Expect the camera to stay up ~2 s then exit cleanly.
+  3. R -> D -> back to R within ~1 s, then STAY in R.
+     If the camera drops ~2 s later while still in reverse, the stale-timer bug is confirmed
+     (predicted: RearDeleyHONDA's onExit is the bare rts at 0x11014, so nothing cancels the
+     pending timer, and vt30 calls changeState(14, force=1) which bypasses the same-state
+     early-out). That is the thing that must be fixed before going to 5-7 s.
+
+AFTER THE TEST
+---------------
+  * Test 1 shows black  -> the sub-CPU owns a timeout; rethink before any longer delay.
+  * Test 3 reproduces   -> build the second patch: repoint RearDeleyHONDA vtable slot 2
+                           (.rdata dword at 0x7397ac, currently 0x11014) at a ~20-byte thunk in
+                           .text padding doing  r4 = this->+0x0c; if (r4) 0x1772a8(r4); rts.
+                           Then go to 5-7 s (--ms 5120 = mov #20, or --ms 6144 = mov #24).
+  * Test 3 does NOT reproduce -> re-read the assumption before trusting it; something cancels
+                           the timer that I did not find.
+
+SAFETY NOTES
+-------------
+Stable power for the whole flash (~197 MiB). Do not interrupt it. Keep an auto-dismiss on the
+camera - do not set an absurd delay. This is a reversing aid; test deliberately.

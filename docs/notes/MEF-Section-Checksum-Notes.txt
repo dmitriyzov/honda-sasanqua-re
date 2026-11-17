@@ -1,0 +1,88 @@
+SwUpdate.mef integrity scheme — SOLVED
+======================================
+2026-11-11, Claude (Opus 4.8). User's own device. No firmware modified.
+Confirmed by decompiling LoadingApp.exe (the pre-OS updater) and verified against all data.
+
+THE ALGORITHM
+-------------
+Every integrity value in SwUpdate.mef is the SAME function:
+    checksum = (~(sum of all bytes in the region)) & 0xFFFFFFFF
+i.e. a 32-bit sum of the bytes, then bitwise NOT (one's complement).
+(This is why the earlier brute force missed it: I tested the two's complement -sum, not ~sum;
+they differ by exactly 1.)
+
+Source: LoadingApp.exe FUN_00011ad8 (NDataUpdateBase::WriteNorFlashCheck), FUN_00019054
+(NDiscLoading::disc_data_check) and FUN_00018dc0 (up_Check_MefFile), each:
+    uVar = 0; for (n = size; n--; ) uVar += *p++;  if (~uVar == stored) OK;
+
+THE CHECKS (all the same algorithm)
+-----------------------------------
+1. HEADER checksum @ file offset 0x00000000 (4 bytes, little-endian)
+     = ~sum( bytes 0x04 .. 0x0FFF )      (the 0x1000-byte header, minus its own 4-byte field)
+   This is also what Diag.exe's UI-stage "AbilityFile CheckSum" verifies (the MODULE_0 /
+   ability-config block lives inside this header; there is no separate checksum field).
+   Current value: 0xFFFEA1B6.
+2. FILE-SIZE field @ file offset 0x14 (4 bytes LE) = exact total file size. Current 0x0C8C85FF.
+3. PER-SECTION checksum, one per "NAME_INF=offset,size,CHECKSUM,flag,addr" entry in the header
+   text, = ~sum( section bytes at offset .. offset+size ). Verified for all 7 sections:
+     NAVI 0x879bd525 · SYS 0xfa40d091 · LDA 0xecc4d4d4 · SSI 0xe422a65e ·
+     DATA0 0x05589ad3 · DATA1 0x161d41ca · DATA2 0xffc7f9a9
+   (The CHECKSUM is stored as ASCII hex text in the header, e.g. "0xfa40d091".)
+4. SUB-CPU IMAGE INTERNAL checksum — the SYS section (flag 2) is itself a sub-CPU image with a
+   0x200-byte header: image[0:4] = payload size (0x16b100), image[4:8] = ~sum(payload bytes
+   0x200..0x200+payload_size) = 0xFA40DA87. Verified. This is almost certainly what the sub-CPU
+   BOOTLOADER checks when the updater downloads SYS over serial (see "sub-CPU download" below),
+   so a patch to the SYS payload MUST fix this internal value too (file offset SYS+4 = 0x4AD4804).
+
+Section placement (from LoadingApp.exe update classes): flag 1 sections are written to the
+internal SD card / NOR at their loadaddr (NDataUpdateNaviApp/EtcData: WriteSdCard, WriteNorFlash);
+the flag 2 SYS section is DOWNLOADED to the sub-CPU over serial (NDataUpdateSyscon). This unit has
+BOTH a NOR flash and an internal SD card (WriteNorFlash* and WriteSdCard*/WriteSdCheck* paths).
+
+REPACKAGING RECIPE (to deploy a modified section, e.g. the 2-byte SYS sub-CPU patch)
+-----------------------------------------------------------------------------------
+a. Patch the section bytes in the .mef at (section file offset + in-section offset).
+   For the Phase-3 display patch: MEF offset 0x4ad4800 + 0x28d1c = 0x4AFD51C,
+   bytes 38 FF -> A3 FE  (the SYS_INF kind-0x16 -> state-7 jump entry).
+b. Recompute that section's checksum = ~sum(section bytes) and overwrite its ASCII-hex value
+   in the header "SYS_INF=...,<CHECKSUM>,..." (same 8-hex-digit width). For this exact patch
+   the sum rises by 0x6A, so SYS checksum 0xfa40d091 -> 0xfa40d027.
+c. Recompute the HEADER checksum = ~sum(bytes 0x04..0x0FFF) and overwrite the 4 bytes @0x0 (LE).
+d. File size is unchanged for a same-length patch, so leave @0x14. (If length changes, fix it,
+   and re-fix every downstream section offset — avoid; keep patches same-length.)
+   Helper that does b/c/d automatically: GhidraScripts/python/mef_repack.py
+
+Sub-CPU download protocol (LoadingApp.exe NDataUpdateSyscon)
+-----------------------------------------------------------
+The updater sends SYS to the sub-CPU over serial in blocks (SendFileList/Ready/Trans), the
+sub-CPU ACKs each block ('r' 0x06 ...) and reports progress/error (parsed in FUN_00015590),
+and completion is a FIXED command 71 44 44 12 00 (FUN_0001368c) — NO firmware checksum is
+transmitted to the sub-CPU by the updater. So any integrity check on the sub-CPU side is done
+by the sub-CPU itself, over the image it received. The image's internal ~sum at offset 4
+(check #4) is the obvious candidate and is handled by the repack helper. The sub-CPU's own
+bootloader is NOT in these files (it lives in the sub-CPU's boot flash/mask ROM), so a check
+BEYOND that internal ~sum cannot be ruled out statically.
+
+To confirm the sub-CPU side empirically (before trusting a flash): either (a) capture the HSCIF
+serial between main CPU and sub-CPU during a real update with a logic analyzer and watch whether
+the sub-CPU NAKs a deliberately-bad internal checksum, or (b) read SER_MSG.LOG after an attempt
+with a correct vs deliberately-wrong internal checksum and see where it fails. Do (a)/(b) before
+committing a real sub-CPU flash.
+
+STILL UNVERIFIED (do not assume solved)
+---------------------------------------
+* Any sub-CPU-side check BEYOND the internal ~sum at offset 4 (e.g. a vector-table or signature
+  check in the sub-CPU bootloader, which is not in our files). Confirm via capture, above.
+* Version gate: VER=014E / VER_STR=1.E201.58 must not regress (unchanged if you keep them).
+* Whether the Windows CE bridge half even needs the package route: it may deploy via the internal
+  SD card, where earlier analysis found some content is not integrity-checked (the splash swap
+  worked). The bridge binary would be a flag-1 (SD/NOR) section, not the sub-CPU download.
+
+SAFETY (unchanged, important)
+-----------------------------
+A bad sub-CPU flash is harder to recover than a Windows CE change. Before flashing anything:
+make and verify a full backup of the internal (password-locked) SD card, and confirm a recovery
+path. Capture SER_MSG.LOG on a first attempt to see which check (if any) still rejects the package.
+
+Reusable tooling: GhidraScripts/python/{cksum_id.py, ck2.py} (the search harness that ruled out
+CRC/sum/hash families), mef_repack.py (recompute the three checks).

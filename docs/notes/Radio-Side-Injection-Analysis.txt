@@ -1,0 +1,97 @@
+Radio-side (Windows CE) injection analysis - how CarPlay metadata can become iPod ExtDisp
+==========================================================================================
+Static analysis, 2026-11-11 (Claude). No firmware modified. Builds on Phases 1-3.
+Binaries: Player.exe, CarPlay.exe, NEventWatcher.exe (MEF_extracted/fs/Windows).
+Raw outputs: this file's functions are in analysis/Player-ExtDisp-*.txt and scratch dumps.
+
+1. The iPod ExtDisp send path inside Player (the path to reuse)
+--------------------------------------------------------------
+Confirmed chain (source -> iMID), all in Player.exe (Resona site 5):
+
+  iPod device  -> NDeviceLib -> iPodPlayerParts::OnTrackInfoEvent  FUN_0020c470
+     (logs "OnTrackInfoEvent(seq_no,track_no,info_type)"; calls virtual +0xf4 on the
+      iPod playing-manager object -> indirect, not fully traced)
+   -> UIExtDispService (iPod) update  FUN_00038320
+     (reads a track record at pcVar14; copies title/artist/album/time/flags into a
+      cache struct, then publishes)
+   -> UIExtDisp_iPodCache (vtable 0x34fd30)  setter FUN_0006dc9c / getter FUN_0006da5c
+   -> change-driven sender FUN_00036300  (and request-driven FUN_0003741c)
+   -> RN_ExtDisp_iPod notify stubs:
+        f0 status   FUN_002cb9e0   (code 0x3d000002)
+        f2 status   FUN_002cba80   (code 0x3d020002)
+        f5 TEXT     FUN_002cbb14 -> packer FUN_002cb924  (code 0x3d050003)
+   -> RNCommLib ordinal 121/130/119/98/138 -> Resona msg, part 0x3d, to RN_GADISP (sub-CPU)
+
+The f5 packer FUN_002cb924 emits (Phase 2): u32, u32 field-mask, 5 text blobs, 6 u32,
+a {u16,u8,u8} date, a bool, a blob. One field per message; the mask says which is valid.
+GADISP accepts iPod text only in display state 7 (the iPod screen). With the Phase-3 sub-CPU
+patch (kind 0x16 -> state 7), CarPlay is in state 7, so these messages would be rendered.
+
+GADISP also REQUESTS iPod fields: RN_ExtDisp_iPod f1/f3/f4 (handlers in Player at
+RNApp_ExtDisp_iPod vtable 0x34bc14, methods 1-3 -> UIExtDispService virtuals). Player's
+request-driven sender FUN_0003741c(mask) answers by sending each requested field. A bridge
+must answer these too, or the meter may clear/stall on the fields it polls.
+
+2. Where CarPlay metadata actually is
+-------------------------------------
+CarPlay now-playing text does NOT reach Player's iPod path today. It is received in
+NEventWatcher.exe by ADCL_iAP2_AplReceiveNowPlayingUpdate (0x0026313c): it copies the
+0x448-byte iAP2 payload, posts worker message 4 with key 0x0290, and the StartNowPlaying
+sequencer then issues indexed-track-info requests whose responses have setters for
+Title/Album/Artist/Genre/Composer/TotalTime/HasArtwork/ReleaseDate. That data stays inside
+NEventWatcher's sequencer; no traced edge forwards it to Player or to RN_ExtDisp_iPod.
+CarPlay.exe only sends RN_ExtDispCarPlay status (the "Apps" path).
+
+So the radio-side gap is a missing bridge: CarPlay/iAP2 now-playing -> RN_ExtDisp_iPod sends.
+
+3. Injection options
+--------------------
+Option C1 (most surgical, recommended for first attempt): a bridge that, when CarPlay is the
+active source, formats RN_ExtDisp_iPod f0/f2/f5 from CarPlay's now-playing fields and sends
+them via RNCommLib (part 0x3d). CarPlay.exe already imports RNCommLib and carries the parts
+table incl. RN_ExtDisp_iPod 0x3d; sending to a part only needs the code + routing, not the
+handler (the handler is the receiver's, i.e. the sub-CPU). It must also answer GADISP's
+f1/f3/f4 requests. Cleanest host is CarPlay.exe (it already has the metadata via DiPO and the
+iAP2 link) or a small added worker.
+  Risk: Player is the registered owner of RN_ExtDisp_iPod; two senders could race. Need to
+  send only while CarPlay is active and Player's iPod source is idle (it is, since the active
+  audio source is CarPlay, not iPod). Verify no ownership/seq conflict on the bus.
+
+Option C2 (more faithful): add an IPC from CarPlay/NEventWatcher into Player, and have Player
+emit RN_ExtDisp_iPod via its existing FUN_00036300/FUN_0003741c. Keeps Player the ExtDisp
+owner and reuses the request/response answering for free, but needs a new inbound message
+into Player and a hook that feeds its iPod ExtDisp cache from CarPlay data.
+
+Option B (most reuse, most invasive): register CarPlay as an iPod-type audio source so the
+whole existing iPod ExtDisp machinery runs. Large surface; likely breaks CarPlay audio/UI.
+Not recommended.
+
+4. Field mapping (CarPlay iAP2 -> iPod ExtDisp f5)
+-------------------------------------------------
+iAP2 NowPlayingUpdate / GetTrackInfo response fields map naturally onto the iPod f5 slots:
+  Title  -> one text blob (mask 0x2/0x4/0x8/0x10 - which slot is title is NOT proven)
+  Artist -> text blob
+  Album  -> text blob
+  Genre/Composer -> remaining text blobs
+  Elapsed/total time -> the u32 group (mask 0x80)
+  HasArtwork -> bool (mask 0x20); ReleaseDate -> the {u16,u8,u8} date (mask 0x1)
+Slot-to-label is settled cheaply by a test build that sends a distinct marker per slot and
+reading the iMID (or a B-CAN capture), as noted in Phase 2.
+
+5. What this adds to the deployment picture
+-------------------------------------------
+Two artifacts must reach the unit: (a) the 2-byte sub-CPU display patch (SYS_INF in the MEF
+package), and (b) the WinCE bridge code (a modified/added binary in internal flash or on the
+internal SD). Both go through the firmware update / SD path, whose integrity gating is the
+open deployment problem (not covered here). The analysis above defines WHAT to build; it does
+not change the deployment gate.
+
+6. Confidence and open items
+----------------------------
+Confirmed: the iPod ExtDisp send chain, the f5 field layout, the sub-CPU accepts iPod text
+only in state 7, CarPlay = state 7 after the Phase-3 patch, CarPlay metadata is received in
+NEventWatcher.
+Not yet resolved: the exact title/artist/album slot order; the iPod OnTrackInfoEvent virtual
++0xf4 chain (dynamic dispatch); whether a non-Player sender of part 0x3d conflicts on the bus;
+how GADISP's f1/f3/f4 polling behaves if answers lag. A live capture (CAN sniffer on the HU
+B-CAN pins) with a real iPod would pin down the slot order and the request/response cadence.

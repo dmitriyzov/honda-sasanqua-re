@@ -1,0 +1,123 @@
+=============================================================================
+ DESIGN: CarPlay Now Playing on the iMID (shown as "iPod")
+ Honda CR-V Display Audio (Mitsubishi/Melco "Sasanqua_iUS"), CarPlay fw 1.E201.58
+ 2026-11-11, Claude. Investigation only; no firmware modified.
+=============================================================================
+
+GOAL
+----
+Show CarPlay track title/artist/album (and ideally artwork flag) on the 2015-16
+B-CAN iMID, the same way USB/BT/iPod do, instead of "Apps". The user accepts it
+appearing as the "iPod" source. The 2012-14 iMID (DUET) is a separate later project.
+
+ONE-PARAGRAPH SUMMARY
+---------------------
+The head unit (R-Car, Windows CE) does not build the iMID frames itself. Each audio
+source hands its display info over an internal RPC ("Resona") to a companion V850
+sub-CPU ("Syscon") over a serial link; the sub-CPU builds the B-CAN meter frames. The
+sub-CPU decides WHICH screen to show from its own notion of the current source: CarPlay
+maps to a "projection/Apps" state that has no track-text path, while iPod maps to a state
+that does. The fix has two parts: (1) a 2-byte sub-CPU patch so CarPlay uses the iPod
+display state, and (2) a Windows CE bridge that, during CarPlay, sends the existing
+iPod external-display messages filled with CarPlay's now-playing data. Deployment (getting
+modified firmware accepted by the updater) is the open problem and is out of scope here.
+
+ARCHITECTURE (confirmed)
+------------------------
+Transport: Resona RPC. Message = 7-byte header {src, dst, '$'=0x24, flags, 0, seq16},
+then part id, function number, u16 tag, then payload (primitives: u8/u16/u32/bool, and
+blob = [u8 type][u16 len][bytes]). RNCommLib.dll builds (ord 121) and sends (ord 138).
+Delivery is by subscription: each "site" has a routing table of {code -> subscriber parts}.
+Site 0 = the V850 sub-CPU (serial/HSCIF). Sites 1-8 are Windows CE processes.
+
+Per-source external-display parts (all hosted in Player.exe, site 5):
+  RN_ExtDisp_iPod 0x3d, _BTA 0x39, _AudioFile 0x37 (USB files), _CD 0x3a, _USBDevice 0x3f...
+All of them, plus RN_ExtDispCarPlay 0x48 (CarPlay.exe, site 8), notify RN_GADISP 0x36 on
+the sub-CPU. CarPlay's notify carries only a 3-byte status (APPS/CONNECT/...). iPod/BTA/
+AudioFile each have a function-5 notify carrying track text (one field per message).
+
+Current-source signalling: the hub RN_ExtDisp 0x34 (AV.exe) f0 tells the sub-CPU the active
+source as an audio-source ID. AV.exe's AudioSourceClassTable maps ~120 IDs; key ones:
+  iPod 0x75, USB files 0x63, BT 0x76, CD 0x32, FM 0x11, CarPlay USB 0xf3, CarPlay WiFi 0xf4.
+
+SUB-CPU DECISION (confirmed)
+----------------------------
+V850 image = SwUpdate.mef SYS_INF section (base = file offset + 0x14d00). GADISP runs an
+event x state table @0x171c8 (13 states). A source-ID -> source-kind table (@~0x16306) and a
+kind -> state switch (FUN_0003d5d4, table @0x3d9fc) pick the state from the sub-CPU's own
+current source:
+  iPod kind 0x10 -> state 7   (iPod screen; accepts iPod f5 text)
+  BT   kind 0x12 -> state 8   (accepts BTA f5 text)
+  USB  kind 0x0f -> state 6
+  CarPlay 0xf3/0xf4 -> kind 0x16 -> state 11 (projection/"Apps"; drops track text)
+So the "Apps" behaviour is decided ON THE SUB-CPU, and a Windows-CE-only change cannot
+move CarPlay out of state 11.
+
+THE FIX
+-------
+Part 1 - sub-CPU (2 bytes, display only):
+  In the kind->state switch jump table (SYS_INF file offset 0x28d1c, the kind-0x16 entry),
+  change 0xff38 (-> state 11) to 0xfea3 (-> the iPod branch: state 7, meter source code
+  0x22/0x01). CarPlay then uses the iPod screen. Audio routing is untouched (the sub-CPU's
+  audio-source kind byte at gp+0x6016 is not changed). Side effect: MirrorLink HSML/VNC
+  (also kind 0x16) would also show as iPod.
+
+Part 2 - Windows CE bridge (the metadata):
+  CarPlay now-playing arrives in NEventWatcher.exe (iAP2 NowPlayingUpdate, key 0x0290,
+  then indexed GetTrackInfo with Title/Album/Artist/Genre/Composer/TotalTime/HasArtwork/
+  ReleaseDate). It is NOT forwarded to Player's iPod display today. Add a bridge that, while
+  CarPlay is active, formats and sends RN_ExtDisp_iPod f0/f2 (status) and f5 (one message per
+  text field) from CarPlay's fields, and answers GADISP's f1/f3/f4 field requests.
+  Recommended host: CarPlay.exe (already has the metadata and RNCommLib) sending part 0x3d
+  directly (option C1), or an IPC into Player so Player emits them (option C2, more faithful).
+  Field mapping: title/artist/album/genre/composer -> the 5 f5 text blobs; time -> the u32
+  group; HasArtwork -> the bool; ReleaseDate -> the date field. Exact text-slot order is not
+  proven; settle it with a test build (distinct marker per slot) or a B-CAN capture.
+
+DEPLOYMENT (checksum scheme solved; see analysis/MEF-Section-Checksum-Notes.txt)
+-------------------------------------------------------------------------------
+Both parts must reach the unit. The sub-CPU patch is inside SwUpdate.mef and needs the package
+repackaged and accepted; the Windows CE bridge is a modified/added binary that would be a flag-1
+section (internal NOR flash or the internal, password-locked SD card — password public).
+The update-package integrity gating is SOLVED: every checksum in SwUpdate.mef is one algorithm,
+a one's-complement 32-bit byte sum, checksum = (~(sum of bytes)) & 0xFFFFFFFF. Four values use it:
+(1) header @0x00 = ~sum(0x04..0xFFF); (2) file size @0x14; (3) each section's ~sum in its
+NAME_INF entry; (4) the sub-CPU image's internal self-checksum at SYS+4 = ~sum(payload 0x200..).
+GhidraScripts/python/mef_repack.py recomputes all four (verified against the stock package and a
+test patch). The one piece still needing a hardware check: whether the sub-CPU bootloader does
+anything beyond that internal ~sum — confirm by capturing the main-CPU↔sub-CPU serial during an
+update, or via SER_MSG.LOG, before a real sub-CPU flash. The unit has BOTH a NOR flash and an
+internal SD card (confirmed from LoadingApp.exe's WriteNorFlash*/WriteSdCard* paths).
+
+VERIFICATION WITHOUT THE NEWER iMID
+-----------------------------------
+The HU drives B-CAN in the 2014 car regardless of iMID (anti-theft needs it). A cheap CAN
+sniffer on the HU's B-CAN pins can capture the iPod-screen frames with a real iPod/USB, then
+confirm a patched build emits the same frames during CarPlay. This also fixes the text-slot
+order without owning the 2015-16 iMID.
+
+RISKS / OPEN ITEMS
+------------------
+- Update-package integrity: SOLVED (one's-complement byte sum; mef_repack.py). Remaining: confirm
+  the sub-CPU bootloader does no check beyond the image's internal ~sum (hardware capture).
+- Text-slot order (title vs artist vs album) unproven.
+- A non-Player sender of part 0x3d may race with Player on the bus; send only while CarPlay
+  is active and Player's iPod source is idle.
+- GADISP f1/f3/f4 polling cadence if answers lag.
+- iPod OnTrackInfoEvent virtual +0xf4 chain not fully traced (dynamic dispatch).
+- Bad sub-CPU flash is harder to recover than a Windows CE change; keep a recovery path and
+  a verified backup of the internal SD first.
+
+ARTIFACT MAP (durable)
+----------------------
+  analysis/Resona-Protocol-Phase1.txt        transport, parts, routing
+  analysis/Resona-ExtDisp-Phase2.txt         per-source payload field layouts
+  analysis/AV-AudioSource-ID-Table.txt       audio source IDs
+  analysis/SubCPU-Phase3.txt                 V850 sub-CPU, GADISP state machine, 2-byte patch
+  analysis/SubCPU-GADISP-EventStateMatrix.txt
+  analysis/SubCPU-AVSource-to-Kind-Table.txt source ID -> kind -> state
+  analysis/Radio-Side-Injection-Analysis.txt WinCE bridge options and anchors
+  analysis/Resona-Parts-and-Routing.txt      generated tables
+  CarPlay_Metadata_Findings.txt              running log of all findings
+  GhidraScripts/ , GhidraScripts/python/     analysis scripts
+  Ghidra project crv-bcan: Player/CarPlay/AV/NEventWatcher/RNCommLib/... + SYS_INF_subcpu.bin

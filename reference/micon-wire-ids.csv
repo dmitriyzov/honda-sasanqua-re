@@ -1,0 +1,21 @@
+wire_id,class,notes
+0x3124,MiconMsg_RearCameraCtrlInfo,ord 903 - imported by NO module; HU does not send it
+0x3125,MiconMsg_RearCameraStatusInfo,
+0x3126,MiconMsg_RearCameraCtrlChgInfo,ord 902 - HU reads
+0x3127,MiconMsg_RearCameraCtrlStatusInfo,ord 904 - HU reads; queried via ord 1136
+0x31a5,MiconMsg_RequestRearCameraStatus,
+0x31a7,MiconMsg_RequestRearCameraCtrlStatus,
+0x3a3a,MiconMsg_DGBoxCameraDispStatusInfo,
+0x3a80,MiconMsg_RequestDGBoxCameraDispStatus,
+0x5301,MiconMsg_CameraPowerViewModeInfo,sub-CPU internal TX id 0x47
+0x5302,MiconMsg_CameraConnectConfigChangeInfo,
+0x5303,MiconMsg_CameraMVCStatusInfo,sub-CPU internal TX id 0x49
+0x5304,MiconMsg_CameraLWCSWOperationInfo,
+0x5353,MiconMsg_CameraConnectInfo,absent from sub-CPU image; ctor imported by no module
+0x5381,MiconMsg_RequestCameraPowerViewMode,
+0x5383,MiconMsg_RequestCameraMVCStatusInfo,
+0x53c1,MiconMsg_CameraPowerViewModeCtrlInfo,ord 614 - the ONLY outbound camera command from the HU
+0x6003,MiconMsg_CheckRearCameraCtrlInfo,
+0x6807,MiconMsg_LETDiagCameraDispStatusInfo,
+0x6888,MiconMsg_LETDiagRequestCameraDispStatus,
+0x6889,MiconMsg_LETDiagRequestCameraChangeDisp,

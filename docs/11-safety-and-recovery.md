@@ -1,0 +1,65 @@
+# Safety and recovery
+
+Read before flashing anything.
+
+## What can actually go wrong
+
+The patch is rarely the risk. The **write** is.
+
+| Operation | Risk | Recoverable? |
+|---|---|---|
+| NAVI / SSI / DATA → internal SD | Software fault in a user-space app | Yes — updater is untouched in NOR |
+| LDA → NOR | The updater replacing **itself** | Has `Failsafe()` + A/B, but this is the scary one |
+| SYS → V850 over serial | Sub-CPU left with a partial image | Hardest. Its bootloader is not in these files |
+| Power loss mid-write | Anything above, truncated | Depends which section was in flight |
+
+Dropping `SYS_INF` and `LDA_INF` from the package removes rows 2 and 3 entirely. See
+[03-update-process.md](03-update-process.md).
+
+## The rollback that actually works
+
+**Your stock `SwUpdate.mef`, re-flashed over USB.** There is no version gate, so the unit
+accepts it. Keep a known-good copy and verify it against `baselines/SHA256.txt` before you
+start. Put it on a second USB stick *before* flashing anything, not after.
+
+This works because `LoadingApp.exe` lives in NOR and runs pre-OS. If your package never
+writes NOR, the recovery mechanism cannot be damaged by the thing you are doing.
+
+## What is NOT a rollback
+
+**A dump of the internal SD card.** The published tooling
+([honda-sd-card-tools](https://github.com/evy0311/honda-sd-card-tools)) has dump, CID,
+block-count, CRC32, unlock, set-password and clear-password commands — and **no
+write-image-back command**. Restore is not documented. Worse:
+
+- Read failures are **silently zero-filled** to preserve alignment, so a dump can look
+  complete and not be.
+- `CMD42` password operations "can permanently lock SD cards if misused". The backup can
+  brick the thing you were backing up.
+
+If you do dump, use **unlock and raw-read only**. Never the set/clear password commands.
+
+*(There is a genuine swap-a-spare-card deployment route — patch an image, write it to a
+separate card, keep the factory card as the rollback. It gives the best rollback of all,
+but requires pulling and opening the head unit. It is a different trade, not a backup.)*
+
+## Before you flash
+
+1. Verify your stock package against `baselines/SHA256.txt`
+2. Put the **stock** package on a separate USB stick, labelled
+3. Confirm stable power for the whole write — ~197 MiB for a SYS+LDA-dropped package
+4. Know what you will look for afterwards, and write it down before you start
+
+## Failure modes seen in the wild
+
+From [Evan Horsley's write-up](https://evanhorsley.com/blog/2026/10/26/dumping-the-civic-headunits-internal-flash/)
+on a very similar unit: boot loops, broken touch interaction, and "an updater that
+eventually complains about reading a CD-ROM". That last one is worth recognising — the
+updater's state machine is literally `disc_*` and supports both CD and USB sources, so a
+USB-source failure plausibly degrades into a CD-ROM complaint.
+
+## A word about the camera specifically
+
+This is a **reversing aid**. A longer exit delay is not free: it changes what the driver
+sees at a moment when they are relying on it. Keep an auto-dismiss, never set an absurd
+delay, and test deliberately and stationary before trusting it in traffic.

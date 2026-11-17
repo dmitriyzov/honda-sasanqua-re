@@ -1,0 +1,139 @@
+Sub-CPU ("Syscon") GADISP analysis - Phase 3 checkpoint
+========================================================
+Static analysis, 2026-11-11 (Claude). No firmware modified.
+Image: analysis/MEF_sections/SYS_INF_subcpu.bin (SwUpdate.mef SYS_INF section).
+Ghidra program: crv-bcan:/SYS_INF_subcpu.bin (Raw Binary, V850:LE:32:default, base 0x14d00, full
+auto-analysis saved; a few functions created by MakeFuncBefore.java are also saved).
+Raw outputs: SubCPU-ExtDisp-Handlers-Decomp.txt, SubCPU-ExtDisp-Impl-Decomp.txt,
+  SubCPU-GADISP-EventStateMatrix.txt, SubCPU-GADISP-SourceToState-Disasm.txt,
+  SubCPU-GADISP-CarPlay-Disasm.txt, SubCPU-GADISP-StateMachine-Decomp.txt
+New scripts: GhidraScripts/{FindFuncsWithConstants,CallersDecomp,CallChainUp,MakeFuncBefore,
+  DisasmRange,GrepInsns}.java
+
+1. CPU and layout (corrects the earlier "Renesas RX" guess)
+-----------------------------------------------------------
+* The CPU is NEC/Renesas V850 (CA850 compiler: ___mulf.s runtime names, callt-based
+  prologues and epilogues). Handlers start with st.w r6/r7/r8,disp[sp] (args in r6-r9).
+  Ghidra's stock V850 module decompiles it. The installed RX62T module
+  (Ghidra/Processors/RX62T) is not needed.
+* Load address: VA = file offset + 0x14d00 (0x200-byte header, then payload at 0x14f00).
+  Derived from the Resona part records: all six RN_ExtDisp_iPod descriptors resolve with it.
+* callt-based prologues confuse the decompiler (infinite "do {} while(true)" loops and
+  missed function starts). Read the disassembly (DisasmRange.java) where needed.
+
+2. Resona side on the sub-CPU
+-----------------------------
+Same part records and IDs as WinCE. Handler addresses (descriptor +4):
+  RN_ExtDisp 0x34       f0 0xd7364  f1 0xd73ec  f2 0xd743c  f3 0xd74f8
+  RN_ExtDisp_iPod 0x3d  f0 0xd982c  f2 0xd994c  f5 0xd9a14
+  RN_ExtDisp_BTA 0x39   f0 0xd7fe4  f2 0xd80b4  f5 0xd8140
+  RN_ExtDisp_AudioFile 0x37  f0 0xd7a7c  f3 0xd7b38  f5 0xd7be0
+  RN_ExtDispCarPlay 0x48 f0 0xe247c
+  RN_GADISP 0x36        f0 0xdcdf8  f2 0xdcd84
+Each handler unpacks the payload. Unless a busy check (0xce06c) fails, it calls an
+implementation (0xcfe88..0xd14dc, CarPlay 0xd4cc8), which posts an internal message with
+FUN_000d284c(task 0xb, group 10, msg_id, buf, ..., len):
+  hub f0 current source -> 0x16 (payload: flag, record[0], record[1])
+  iPod f0 -> 0x2c, iPod f5 text -> 0x2e, BTA f5 text -> 0x23, CarPlay status -> 0x51 (4 bytes)
+  Text is capped at 64 bytes. Each text field keeps its blob type byte.
+
+3. GADISP state machine (the "Apps" gate)
+-----------------------------------------
+Engine at 0x38cec (code from 0x38cee; no Ghidra function):
+  event   = FUN_00038d40(msg)  (group 10 -> id->event map FUN_000390a8)
+  state   = FUN_00039368(0)    (byte gp-0x40ec for display 0, gp-0x40eb for display 1)
+  handler = *(0x171c8 + event*0x34 + state*4)     (13 states), then jmp handler(msg)
+Full matrix: SubCPU-GADISP-EventStateMatrix.txt. Ignore handler = 0x39614 (empty function).
+
+Text events are accepted in ONE state only:
+  iPod text (msg 0x2e, event 0x2d)         -> state 7 only   (handler 0xf4c90)
+  BTA text  (msg 0x23/0x24)                -> state 8 only   (handler 0xf0638)
+  msgs 0x1c/0x1d/0x1f/0x20 (likely USB/AudioFile text) -> state 6 only (0xf4c90)
+Handled in all states: hub source (0x16 -> 0x3ba4c), hub list, iPod/BTA status, CarPlay status
+(0x51 -> 0x48c90 -> 0x493f2).
+
+State selection, FUN_0003d5d4: source_kind = FUN_000c9c74(7) = byte gp-0x11e1. That byte is
+copied from gp+0x6016, the sub-CPU's own current audio source (setter FUN_000c9d12;
+writers in FUN_000c9644 / FUN_000c9d7c / FUN_000c9ede). A switch (table @0x3d9fc,
+index kind-6) maps kind to state and writes two code bytes (gp-0x406e / gp-0x406d,
+probably the source code sent to the meter):
+  kind 0x10 -> state 7  (code 0x22/0x01)   = iPod (only state accepting iPod text)
+  kind 0x11 -> state 9  (0x22/0x03)        kind 0x12 -> state 8  (0x23/0x00) = BTA
+  kind 0x13 -> state 10 (0x23/0x03)        kind 0x0f -> state 6  (0x12/0x02)
+  kind 0x15,0x16,0x23,0x24 -> state 11 (0x22/0x23/0x34 with sub-code 4/5; extra checks of
+       source values 0x51/0x61/3/6/2)  <- most likely the CarPlay/projection ("Apps") state
+  kind 0x14,0x21,0x22 -> state 5; 0x0a,0x0b,0x25 -> state 3; 0x07,0x26 -> state 1;
+  0x0c-0x0e -> state 4; 0x06 -> state 0; others -> state 12
+Evidence that state 11 is CarPlay: the per-state refresh event (0x0a) uses 0x48a30 in state 11,
+right next to the CarPlay status handler. Code at 0x48c94.. reads the state and branches on
+state == 0xb. Not yet proven.
+
+So the "Apps" decision is made on the sub-CPU, from its own audio-source kind, not from the
+WinCE hub record. Even if WinCE sent iPod text while CarPlay plays, GADISP would drop it,
+because the state would not be 7.
+
+4. Patch options, revised
+-------------------------
+A. WinCE only: make the sub-CPU audio source kind read as iPod (0x10) during CarPlay.
+   That kind drives the sub-CPU's audio source/path too, so it would probably break CarPlay
+   audio. Not recommended without much more analysis.
+B. Small sub-CPU data patch: in the event/state table, point the iPod-text row (event 0x2d)
+   state-11 entry (VA 0x171c8+0x2d*0x34+11*4 = 0x17b18, file offset 0x2e18, currently 0x39614; the state-7 entry at 0x17b08 holds 0xf4c90) at 0xf4c90.
+   Also needed: WinCE sends RN_ExtDisp_iPod f5 (and maybe f0/f2) with CarPlay metadata.
+   Open: does 0xf4c90 render text correctly in state 11, or does the meter stay on the "Apps"
+   screen? Read 0xf4c90 and the state-11 refresh path (0x48a30) next.
+C. Repoint the state-11 code bytes (0x22/0x23/0x34 sub 4/5) to iPod's (0x22/0x01), so the
+   meter shows an iPod-style screen in state 11. Combine with B.
+Any sub-CPU change means reflashing SYS_INF via SwUpdate.mef, which is riskier than WinCE
+changes (the integrity format is still unknown). Keep a recovery plan first.
+
+5. Next steps
+-------------
+1. Confirm the CarPlay kind/state: trace who sets gp+0x6016 to the projection kinds
+   (FUN_000c9644 table @0x212bc), or read it from logs.
+2. Read 0xf4c90 (iPod text) and the B-CAN output path (FUN_0003970a(0x1d,...),
+   FUN_0004a3d4, FUN_00039710) to see the meter frame format and how state picks a screen.
+3. Then decide B/C vs alternatives, and work out the SwUpdate SYS_INF checksum.
+
+6. Step 1 results: CarPlay state confirmed, "show as iPod" patch design (2026-11-11)
+------------------------------------------------------------------------------------
+User direction: showing CarPlay metadata on the iMID as "iPod" is acceptable. No need to make
+the Apps screen show text. The 2015-16 iMID is not on hand, so iMID-side checks are deferred.
+
+AV source ID -> sub-CPU source kind table (6-byte records, kind at -1 from id), VA ~0x16306..:
+  full dump in analysis/SubCPU-AVSource-to-Kind-Table.txt. Checks: iPod 0x75->0x10,
+  BT 0x76->0x12, USB 0x63->0x0f (all match the GADISP kinds).
+  CarPlay USB 0xf3 -> kind 0x16, CarPlay WiFi 0xf4 -> 0x16, CarPlay category 0xf2 -> 0x16,
+  MirrorLink HSML 0xda -> 0x16. Kind 0x16 -> GADISP state 11. So CarPlay = state 11 (confirmed).
+  iPod over BT (0xdd) and HDMI (0xde) also map to kind 0x10 -> state 7 (the iPod screen).
+
+iPod display path: in states 6/7, handler 0xf4c90 (body 0xf584a/0xf4c94..) builds the screen.
+It posts to task 0x1d (probably the meter/B-CAN comms task) through FUN_00039712(dest 0x1d, id,
+flags, len, buf). The B-CAN frame format is not decoded, and doesn't need to be: the existing
+iPod path already works on the 2015-16 iMID.
+
+Proposed sub-CPU patch ("CarPlay shown as iPod", display only):
+  GADISP source->state switch (FUN_0003d5d4, table @0x3d9fc, entry = kind-6):
+    kind 0x16 entry: VA 0x3da1c, file offset 0x28d1c in SYS_INF_subcpu.bin,
+                     value 0xff38 (-> 0x3d86c, state 11)  ==>  0xfea3 (-> 0x3d742, iPod branch:
+                     state 7, meter source code 0x22/0x01)
+  Two bytes. It only affects GADISP's display state; the sub-CPU audio source kind (gp+0x6016)
+  is unchanged, so audio routing should not be touched. Side effect: every kind-0x16 source
+  (MirrorLink HSML, 0xd1/0xd2/0xd6) would also show the iPod screen.
+  (Earlier option B, the iPod-text row entry at VA 0x17b18, is unnecessary with this patch:
+  state 7 already accepts iPod text.)
+
+Still needed for the full feature:
+  * WinCE side: during CarPlay, send RN_ExtDisp_iPod f0/f2 (status) and f5 (one message per
+    text field) carrying CarPlay Now Playing data. Also answer GADISP's iPod requests
+    (f1/f3/f4), which Player normally serves.
+  * CarPlay status (msg 0x51 -> 0x48c90/0x493f2) is handled in all states. Its code checks
+    state == 11, so in state 7 it probably does nothing visible. Verify.
+  * Reflash: the SYS_INF integrity check is unknown. Not CRC32, sum8 or sum16 of the payload
+    or the whole section. Header word 0xfa40da87 vs MEF table 0xfa40d091 share the high 16 bits.
+    Needs its own analysis, of the WinCE updater (LoadingApp.exe / Diag.exe) and the sub-CPU
+    bootloader download path.
+
+Verification without the 2015-16 iMID: the HU drives B-CAN in the 2014 car too (anti-theft
+needs it). A cheap CAN sniffer on the HU's B-CAN pins could capture the iPod-screen frames
+with a real iPod/USB, then the same frames with the patch during CarPlay.

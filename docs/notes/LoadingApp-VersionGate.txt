@@ -1,0 +1,275 @@
+LoadingApp.exe — IS THERE A VERSION GATE?  ANSWER: NO
+=====================================================
+2026-11-16, session 4. User's own device. NO FIRMWARE MODIFIED.
+Question asked: if the USB package is the SAME version as what is installed
+(VER=014E / VER_STR=1.E201.58), will the updater run, or refuse/skip?
+
+WHERE LoadingApp.exe LIVES
+--------------------------
+It is NOT in the WinCE ROM under MEF_extracted/. It is in the LDA section:
+  LDA_INF=0x0004c40000,0x0000257a7b,0xecc4d4d4,0x1,0x24000000
+That section is a GZIP stream (magic 1f8b0808, embedded name "NK.bin").
+Decompressed it is byte-identical to the project's NK.bin
+(sha256 bcc167f6fdf4af9eaa9b0883577e5a9166fc8bcae6695c0394cb01d7f02a996c, 5,719,987 B),
+already unpacked at NK_extracted/fs/Windows/LoadingApp.exe (933,888 B, SH4 PE, base 0x10000).
+Section checksum of the extracted LDA bytes verified = 0xecc4d4d4 (matches header).
+Saved raw: analysis/MEF_sections/LDA_INF_loadingapp.bin
+NOTE for any future LDA patch: LDA is COMPRESSED, so a patch there needs re-gzip, not a
+byte poke. The camera patch is in NAVI, which is stored raw — unaffected.
+
+FINDING 1 — the "ForceUpdateFlag" etc. in the header are NOT read by the HU
+---------------------------------------------------------------------------
+Header text at MEF 0x5a0..0x700 is Shift-JIS Japanese commentary plus
+  Id=0 / ForceUpdateFlag=0 / ModuleCount=1 / MaxSize=76 / IsMap=0
+NONE of the strings "ForceUpdateFlag", "ModuleCount", "MaxSize", "IsMap" occur anywhere in
+LoadingApp.exe, in ASCII or UTF-16. They are metadata for Mitsubishi's PC-side packaging
+tool. Do not try to flip ForceUpdateFlag to influence the HU; it is dead text.
+
+FINDING 2 — the keys the updater actually parses
+------------------------------------------------
+Jump-table dispatcher at VA 0x17730 (braf on key index 0..15), literal pool 0x17944..0x1798c:
+  [MODULE_  HW=  VER=  VER_STR=  MAP=  DST=  MODEL=
+  NAVI_INF=  SYS_INF=  LDA_INF=  SSI_INF=  FONT_INF=  TLP_INF=
+  MODELA_INF=  MODELD_INF=  DATA_INF=
+Each case only selects the key string for the compare/copy helper; there is no decision
+logic in the dispatcher itself.
+
+FINDING 3 — the gate is NDiscLoading::AnalyzeAbilityCheck(), and it is EQUALITY-ONLY
+------------------------------------------------------------------------------------
+Called from up_Check_MefFile (VA ~0x18dc0..0x18f60); failure string
+"NDiscLoading::up_Check_MefFile() AnalyzeAbilityCheck error" (fo 0x1eb30 / VA 0x2eb30,
+referenced from 0x18f50). Body ~0x18960..0x18db0.
+The decision is a run of five cmp/eq at 0x18b2a / 0x18b30 / 0x18b3e / 0x18b44 / 0x18b4e:
+five dwords of each 0x20-byte table record (r9, stride 0x20, count from a byte field)
+against five reference dwords at frame+0x670 / +0x674 / +0x678 / +0x67c / +0x680.
+Any mismatch branches to the error/report path at 0x18b70.
+
+Opcode census over both functions (mechanical scan, 2-byte stride):
+  AnalyzeAbilityCheck 0x18960-0x18db0 : cmp/eq x10, cmp/eq #imm x1, cmp/ge x6, NO cmp/hi, NO cmp/gt
+  up_Check_MefFile    0x18dc0-0x18f60 : cmp/eq x3,                              NO cmp/hi, NO cmp/gt
+All six cmp/ge are loop bounds, verified by their context:
+  0x18a42 pairs with "add #16,r8"  (the 16-byte-per-line hex-dump loop)
+  0x18b66 pairs with "add #1,r10"  (the record loop, back-edge to 0x18a92)
+=> There is NO greater-than / less-than test anywhere in the compatibility gate.
+   Nothing can express "package is older than installed" or "package is not newer".
+
+FINDING 4 — the updater has no installed-version value to compare against
+-------------------------------------------------------------------------
+LoadingApp's picture of the installed system comes from ReadLoadingAppInfo /
+up_Check_SrvToBoot / DiscLoadingReady (DrfDriver GetInfo). Every field they log is:
+  loadingaddr, loading_size, loadingsum, loading_kflg, srv_tbl.sum, tbl->count, tbl->size,
+  active_loadinginfo, app_tbl[] bytes
+i.e. ADDRESSES, SIZES, CHECKSUMS and FLAGS. No version string, no version number.
+
+FINDING 5 — no version-related message exists in the binary
+-----------------------------------------------------------
+Full ASCII + UTF-16 string sweep: the only "version" hits are
+  - zlib's error table ("incompatible version" at fo 0xdecf0, adjacent to "buffer error",
+    "insufficient memory", "data error", "stream error", "file error", "stream end",
+    "need dictionary") -- a RED HERRING, nothing to do with firmware versioning
+  - NTelopDraw::CheckZipInfo() / ReadTelopBitmap() "version = 0x%02x..." (zip header dump)
+Nothing about mismatch, downgrade, "already updated", or "same version".
+
+CONCLUSION
+----------
+There is no version-ordering gate. Compatibility is equality-based on hardware/model-class
+identity, so a SAME-version package is the best case for that test, not the worst: whatever
+those five dwords are, we are keeping VER / VER_STR / HW / MODEL / DST / MAP byte-identical,
+so the gate sees exactly what the stock package presents and must take the same branch.
+Residual (small): the five compared dwords were not decoded field-by-field, so "VER is not
+one of them" is not proven -- but it does not matter, because the test is equality and the
+value is unchanged.
+
+UPDATE FLOW (for reference), from the debug strings
+---------------------------------------------------
+NDiscLoading::disc_func state machine:
+  0 disc_init_dev -> 1 disc_select_info -> 2 disc_find_file -> 3 disc_data_check
+    -> 4 disc_write_image -> 5 disc_end  (6 disc_error_end on failure)
+Source is USB: UP_NotifyUsbEvnetThread(), NUSBDriver, disc_find_file(), filename SwUpdate.mef.
+Per-section writers are chosen by a type field: NDataUpdateNaviApp / Syscon / LoadingApp /
+EtcData / Telop / Font / Model. Writes are VERIFIED after the fact:
+WriteNorFlash -> WriteNorFlashCheck, WriteSdCard -> WriteSdCheck, each re-reading and
+comparing the one's-complement sum against the header value.
+NDataUpdateLoadingApp has a Failsafe() path and an A/B "active_loadinginfo" scheme, i.e. the
+riskiest part (the updater replacing itself) is the part with built-in redundancy.
+
+STILL OPEN (not answered by this session)
+-----------------------------------------
+* Whether disc_write_image SKIPS a section whose content already matches. I found no
+  skip-if-unchanged logic, but did not exhaustively decompile disc_write_image. Assume
+  EVERY section listed in the header is rewritten, including SYS (the V850 sub-CPU) --
+  that is the real brick vector, not the 2-byte NAVI patch.
+* IDEA worth evaluating before any flash: build a package whose HEADER lists ONLY the NAVI
+  section (drop the SYS/LDA/SSI/DATA entries from both the ASCII text block at 0x704 and the
+  0x20-byte binary table at 0x400), leaving all payload bytes in place as dead space so no
+  offset or file size changes. If the writer loop is driven purely by the header entries,
+  that confines the flash to NAVI and removes the sub-CPU download and the updater
+  self-update from the operation entirely. NEEDS VERIFICATION that nothing else requires
+  those entries to be present.
+
+
+=====================================================================
+NAVI-ONLY PACKAGE IDEA — THE TWO CHECKS (2026-11-16, same session)
+=====================================================================
+
+CHECK 1: WHICH TABLE OF CONTENTS DOES THE UPDATER READ?  => THE ASCII ONE.
+--------------------------------------------------------------------------
+The header key reader is FUN_176dc (VA 0x176dc, prologue saves r8-r13).
+Signature: (buf, buf2, buf_end, key_index<=15, +stack args). Flow:
+  0x17726  cmp/hi #15,r12         key index must be 0..15, else fail
+  0x17730  braf via 0x2e3c0       jump table #1: selects the KEY STRING
+  each case  jsr COREDLL #1072    <- a STRING SEARCH for that key text in the buffer
+  0x177e2  tst r8,r8 / bf         null result => parse fail (bra 0x18310)
+  0x177ec  cmp/hi r8,r13          found pointer must lie inside the buffer
+  0x17804  braf via 0x2e3e0       jump table #2: per-key VALUE parse
+  0x17810  add #3,r8 ... cmp/eq #13  skip the key, scan text until CR (byte 13)
+So entries are located BY NAME, as text, with a substring search. Position does not matter.
+Callers of FUN_176dc: 0x18878, 0x18da0 (AnalyzeAbilityCheck), 0x1a6bc, 0x1a9f0.
+
+The binary 0x20-byte table in the header is NOT on that path. Decoded layout (for the record),
+base 0x404, stride 0x20, verified field-by-field against all 7 ASCII entries:
+  +0x00 u64 offset   +0x08 u64 size   +0x10 u32 checksum
+  +0x14 u32 loadaddr +0x18 u32 reserved(0) +0x1c u32 flag
+  slot0=NAVI(flag 1) slot1=SYS(flag 2) slot2=LDA(1) slot3=SSI(1)
+  slots4-9 = ALL ZERO      slot10=DATA0(1) slot11=DATA1(1) slot12=DATA2(0)
+All 7 flags match the ASCII text exactly, so the decode is certain.
+No .text code loads 0x3a0 / 0x400 / 0x404 / 0x5a0 / 0x704 as a table base (16-bit literal scan
+over the whole .text). The only two hits for 0x404 are 0x25798 / 0x25872, far outside the
+header-parsing region and almost certainly CRT code.
+=> The binary table looks like packaging-tool output, same category as ForceUpdateFlag.
+   CAVEAT: a computed base cannot be excluded by a literal scan, so ZERO IT ANYWAY when
+   dropping an entry. It costs nothing (the header checksum is recomputed regardless).
+
+CHECK 2: IS THE WRITER DRIVEN PURELY BY THE ENTRIES?  => YES, AND THE PACKAGE PROVES IT.
+-----------------------------------------------------------------------------------------
+THE DECISIVE EVIDENCE IS IN THE STOCK PACKAGE ITSELF.
+The parser supports NINE section key types:
+  NAVI_INF  SYS_INF  LDA_INF  SSI_INF  FONT_INF  TLP_INF  MODELA_INF  MODELD_INF  DATA_INF
+The stock header's ASCII block contains ONLY:
+  NAVI_INF, SYS_INF, LDA_INF, SSI_INF, DATA_INF x3
+FONT_INF, TLP_INF, MODELA_INF and MODELD_INF ARE ALREADY ABSENT, their binary slots (4-9) are
+all zero, and this package flashes units in the field without complaint. "Section not listed =>
+section not written" is therefore not a hypothesis: it is the normal, exercised behaviour of
+this exact package for 4 of its 9 possible section kinds. Because keys are found by substring
+search, "absent" is a first-class state - the search simply returns null.
+
+Writer loop mechanics (disc_write_image, ~0x19520-0x19d50):
+  0x19554  mov.l 0x197a8,r8 ; r8 = &0xf0258   (iteration state in .data)
+  0x19556  mov.l @r8,r0 / cmp/eq #-1,r0 / bra 0x1967e   <- index of -1 ENDS the loop
+  0x19572  mov.l @r8,r9                       ; i
+  0x1957a  add #16,r8
+  0x1957e  shld #5,r8                         ; (i+16) * 0x20
+  0x19584  add r2,r8                          ; entry = table_base + (i+16)*0x20
+  then @r8 / @(4,r8) / @(8,r8) / @(12,r8) are read = the u64 offset and u64 size fields.
+So it walks a BUILT LIST with a -1 sentinel, at the same 0x20 stride, not a fixed must-have set.
+Per-entry the writer class is chosen by type via disc_CreateDataUpdate():
+NDataUpdateNaviApp / Syscon / LoadingApp / EtcData / Telop / Font / Model. Dropping an entry
+simply means that class is never instantiated.
+
+VERDICT: the NAVI-only package is VIABLE. Confidence high, not absolute.
+-----------------------------------------------------------------------
+What is PROVEN: entries are looked up by name as text; absence is already tolerated for 4 key
+types by this very package; the write loop iterates a built list with a sentinel.
+What is NOT PROVEN: I did not locate the code that decides whether a MISSING NAVI_INF or
+SYS_INF is specifically fatal. The four already-absent keys prove absence is fine FOR THOSE
+FOUR, not for SYS. A required-section check elsewhere cannot be ruled out.
+Also NOT checked: whether the updater writes a "completed" marker that expects all the sections
+it started with - a partial package might in principle leave a mid-update flag set
+(active_loadinginfo / loading_kflg are the fields to look at).
+
+WHAT THE IDEA ACTUALLY BUYS
+---------------------------
+It removes the SYS sub-CPU serial download and the LoadingApp self-replacement from the
+operation - the two hardest things to recover from. It does NOT make the flash small: NAVI is
+still 78 MB (0x4ad33bc) written to NOR/SD, and that write is checksum-verified afterwards by
+WriteNorFlashCheck / WriteSdCheck. Stable power is still mandatory.
+
+HOW TO BUILD IT (not done, needs explicit go-ahead)
+---------------------------------------------------
+1. Patch the 2 camera bytes in NAVI at MEF 0x0323AC40 / 0x0323AC48.
+2. In the ASCII block at 0x704, delete the SYS_INF / LDA_INF / SSI_INF / DATA_INF lines,
+   keeping NAVI_INF, the HW=/VER=/VER_STR=/MAP=/DST=/MODEL= keys and END.
+   PAD the removed text with spaces or CRLF so NOTHING AFTER IT MOVES - the ASCII block is
+   searched by name, so dead space is harmless, but the file size field at 0x14 and every
+   section offset must stay valid.
+3. Zero binary slots 1,2,3,10,11,12 (0x424..0x443, 0x444.., 0x464.., 0x544.., 0x564.., 0x584..),
+   i.e. everything but slot0 (NAVI) at 0x404..0x423.
+4. Leave ALL payload bytes untouched, so no offset and no file size changes.
+5. Recompute the NAVI section checksum (changed by step 1) and the header checksum
+   (~sum of 0x04..0xFFF, changed by steps 2-3). mef_repack.py does both.
+6. Re-verify: header checksum, file size field @0x14, and the NAVI section checksum.
+
+
+=====================================================================
+THE TWO GAPS — BOTH CLOSED (2026-11-16, same session)
+=====================================================================
+
+GAP A: IS A MISSING SYS_INF (or any section key) FATAL?   => NO. Verified line by line.
+---------------------------------------------------------------------------------------
+The section entries are parsed in the header-parse function (~0x1a400-0x1a9e0), one
+FUN_176dc call per key. Key order in code: 7 NAVI, 8 SYS, 9 LDA, 10 SSI, 11 FONT,
+12 TLP, 14 MODELD, 15 DATA, 13 MODELA  (call sites 0x1a706 0x1a748 0x1a78c 0x1a7e0
+0x1a84a 0x1a89e 0x1a8f2 0x1a946 0x1a9d4).
+
+EVERY one of them uses the identical idiom:
+    mov  #N,r7
+    jsr  FUN_176dc
+    tst  r0,r0
+    bf   <found>                 ; non-zero = key found
+    <8x mov.l #0 -> ZERO that entry's 0x20-byte record>
+  <found>:
+FUN_176dc returns 0 when the key is not found (common failure epilogue at 0x18310:
+"add #32,r15 / lds.l @r15+,pr / mov #0,r2 / ... / rts"; the success epilogue at 0x182f4
+returns r12, non-zero).
+=> A MISSING SECTION KEY IS NOT AN ERROR. The record is zeroed and parsing continues.
+Verified individually at: NAVI 0x1a712, SYS 0x1a76c->0x1a770 (zeroes the record at r9+0x220),
+LDA 0x1a78c, DATA 0x1a97a->0x1a97e (zeroes r9+0x2e0).
+
+The ONLY hard-required keys in this function:
+  HW=        0x1a4a4 ... 0x1a4ba "tst r0,r0 / bf 0x1a4c2 / bra 0x1a6a8"  <- miss = failure exit
+  [MODULE_   0x1a446, scanned in a loop; a miss is simply the loop terminator (0x1a474)
+All nine SECTION keys are optional.
+
+Independent confirmation from the stock package: AnalyzeAbilityCheck itself calls FUN_176dc
+with key 13 = MODELA_INF (0x18b0c "mov #13,r7", and again 0x18d12). Your package contains NO
+MODELA_INF line. Its not-found path at 0x18b1c "bra 0x18cbc" lands in the function's NORMAL
+tail (the match-count comparison at 0x18cbe-0x18cc8), not an error exit. So the ability check
+is already handling an absent section key gracefully, on this unit, today.
+
+Also learned: FUN_176dc takes a caller-owned "search position" pointer on the stack
+(@(76,r15) and @(80,r15), both null-checked at 0x1770e / 0x1771a) and writes the found pointer
+back at 0x182fc. That is how the three repeated DATA_INF lines are read by successive calls.
+
+GAP B: DOES A PARTIAL PACKAGE LEAVE A MID-UPDATE FLAG SET?   => NO EVIDENCE OF A SECTION CENSUS.
+------------------------------------------------------------------------------------------------
+disc_func's state-5 handler (disc_end) is at 0x1bb9a. In full it:
+    logs "----- [%d] 5.NDiscLoading::disc_end() -----"
+    jsr 0x1d1d4 (obj, 0, 0, 0, stack byte 0)     <- draw/monitor
+    jsr 0x1d510 (obj, 0)                         <- draw/monitor
+    mov #1,r11 ; return 1
+There is NO section census, NO expected-vs-written comparison, and NO completion marker
+written in disc_end.
+For reference the full dispatcher: state 3 -> disc_data_check 0x19054, state 4 ->
+disc_write_image 0x19478, state 5 -> the inline block above, state 6 -> disc_error_end 0x19d64.
+
+The LoadingAppInfo record is managed INSIDE EACH SECTION'S OWN RunUpdate, not globally.
+NDataUpdateNaviApp::RunUpdate's tail (0x12ac0-0x12b3c) runs its own
+ClearLoadingAppInfo -> WriteLoadingAppInfo sequence (FUN_11a20 at 0x12af8) with its own error
+exits, then stores its result and returns. So a NAVI-only package runs NAVI's own
+self-contained flag sequence and finishes normally.
+RESIDUAL (small): loading_kflg / loading_kflg_update were not fully traced; they are logged in
+disc_write_image and disc_error_end. Their context indicates per-run state rather than a
+section census, but that is inference, not proof.
+
+REVISED BUILD RECOMMENDATION
+----------------------------
+DROP ONLY SYS_INF AND LDA_INF. Those are the two catastrophic vectors (V850 sub-CPU serial
+download; the updater replacing itself), both single-occurrence keys whose zero-on-missing
+handling is verified above at 0x1a76c and 0x1a78c.
+OPTIONALLY also drop SSI_INF and the three DATA_INF lines to cut roughly 130 MB of write time
+(DATA0 alone is 0x4c00000 = 76 MB). This rests on the same verified idiom - DATA's zero-on-
+missing path was confirmed at 0x1a97a - but it is a bigger deviation from the stock package,
+so it is a time-at-risk-vs-deviation trade, not a safety difference.
+KEEP: NAVI_INF (the point of the exercise) and HW= / VER= / VER_STR= / MAP= / DST= / MODEL=
+(HW= is hard-required; keep the rest byte-identical so the ability check sees stock values).
+Build steps are unchanged from the recipe above; zero the matching binary slots too.

@@ -1,0 +1,838 @@
+CR-V head unit firmware: CarPlay now-playing metadata
+Static analysis notes
+Analysis date: 2026-11-10
+
+Purpose
+-------
+Understand whether the existing firmware receives CarPlay now-playing metadata,
+where it goes, and why the iMID shows "Apps" for CarPlay while CD/radio can show
+track or station information. This is a static-analysis snapshot, not a firmware
+modification. SwUpdate.mef and the extracted firmware components were not changed.
+
+Most important findings
+-----------------------
+
+1. The firmware contains an explicit iAP2 NowPlayingUpdate receive callback.
+
+   NEventWatcher.exe contains the callback named
+   ADCL_iAP2_AplReceiveNowPlayingUpdate (Ghidra address 0x0026313c). The callback
+   checks for a non-null payload, allocates a buffer of 0x448 bytes (1,096 bytes),
+   copies the payload, and posts an internal work message. The posted record
+   uses notification key 0x0290, payload length 0x0448 (1,096 bytes), the sender
+   parameter, and the copied buffer pointer. The earlier draft said 0x02a0; that
+   was a misread of the little-endian constant and is corrected here. The callback itself does not extract title, artist, album, or artwork fields.
+
+   This establishes a receive-and-queue path in NEventWatcher. It does not yet
+   establish that the payload contains every field, how the queued record is
+   decoded, or whether another process receives usable metadata from it.
+
+2. The CarPlay-to-external-display status path is not a metadata path.
+
+   CarPlay.exe calls RN_ExtDispCarPlay_NotifyStatus with a three-byte status
+   structure. Its fields represent CarPlay status/connect information; the
+   status selection includes DIPO_IMID_STATUS_APPS. This matches the observed
+   iMID "Apps" indication, but the structure has no track, artist, album, or
+   artwork fields.
+
+   The string "nowplaying:" in CarPlay.exe is associated with a request to show
+   the CarPlay now-playing UI. Static evidence identifies it as a screen/UI
+   request, not an external-display metadata message.
+
+3. Track-info and artwork message types exist in the shared device library,
+   though their relation to CarPlay's iAP2 update remains unproven.
+
+   NDeviceLib.dll defines message classes for track information and artwork,
+   including NIPodTrackInfoMessage and artwork format/info/image-data messages.
+   NEventWatcher.exe imports their handlers; CarPlay.exe does not import those
+   particular handlers. This suggests separate iPod/device-message and CarPlay
+   paths. Import differences alone do not prove that CarPlay metadata cannot be
+   passed through another API or process.
+
+4. The firmware has distinct existing metadata and B_CAN components, but the
+   bridge between them has not been found yet.
+
+   Player.exe contains CD track-info handling, including RN_ExtDisp_CD and
+   AVMsg_RNCDDetailedTrackInfo references. CANMsgLib.dll contains candidate
+   meter-message classes CANMsg_BCAN_METER_NAVI_RMD and
+   CANMsg_BCAN_MET_CUSTOM. Their serializers populate fixed-size buffers
+   (11 and 12 bytes respectively in the analyzed routines), but the semantic
+   meaning of those bytes and the exact metadata sender are not yet decoded.
+
+   Communication.exe has a generic CANGateway SendCANData path, so it can
+   transport CAN data. Static evidence so far does not show that the CarPlay
+   NowPlayingUpdate payload reaches that sender or either meter-message class.
+
+What this means
+---------------
+CarPlay/iAP2 metadata reception is plausible and there is concrete firmware
+evidence of an iAP2 NowPlayingUpdate callback being queued. The current static
+evidence does not yet show a decoded track record being forwarded to the iMID.
+The three-byte CarPlay status notification explains the "Apps" state but not
+song display. Native CarPlay support for accessory displays in the protocol
+specification does not by itself prove that this Honda firmware connects that
+support to its own iMID/B_CAN output.
+
+Remaining static-analysis steps
+--------------------------------
+1. Map the indirect NEventWatcher response-object callbacks to their active
+   StartNowPlaying and artwork-sequencer consumers; static evidence now confirms
+   indexed track-info and artwork query/response machinery exists.
+2. Map Player's iPod/BTA/USB and CD external-display message handlers to their
+   concrete IPC/Micon payloads, then identify which handler invokes a B_CAN
+   serializer and the exact message ID/fields.
+3. Resolve the CarPlay response-to-Player bridge. Current static evidence shows
+   the receive, indexed-query, and metadata response structures, but not a
+   confirmed handoff into Player.
+4. Use a live capture for active listener selection and payload contents if the
+   remaining dynamic dispatch cannot be resolved statically.
+
+Tool and coverage notes
+-----------------------
+The firmware's native binaries are Windows CE SH4 PE files. REA reports Ghidra
+available, but its Ghidra loader rejected this PE machine type. Direct Ghidra
+12.1.3 imports were used for the relevant extracted binaries. Decompiler names
+and inferred field labels are analyst aids, not original source. All conclusions
+above are static; runtime behavior has not been observed.
+
+
+Static follow-up: queued update routing (2026-11-10)
+---------------------------------------------------
+
+The 20-byte record is copied by the generic SendPostThreadMessage helper and
+posted to the sequencer thread with Windows message number 4. The record begins
+with notification key 0x0290 and zeroed broker fields; it also carries length
+0x0448, the callback's sender/context value, and the allocated payload pointer.
+The callback does not decode metadata before queuing it.
+
+The thread loop routes message 4 to the sequencer request broker
+(0x0023dd34). When the broker sees the zeroed broker fields, it searches a
+notification-list registry by key and dispatches to registered listeners. Static
+registration sites for key 0x0290 exist in NEventWatcher (including code paths
+whose log labels mention now-playing shuffle and shuffle/repeat acknowledgments).
+Therefore the earlier inference that no 0x0290 listener existed was incorrect: a
+registered-listener route exists. The broker copies the listener's associated
+short fields into the work record and dispatches through the sequencer state
+handler table (0x0023dab0). The table contains 51 internal state IDs; 0x0290 is
+the notification key, not one of those state IDs.
+
+What remains unresolved is which listener is active for the iAP2 update in the
+CarPlay state, which sequencer handler consumes the payload pointer, and whether
+that handler extracts any track fields or forwards the payload to another
+process. Static registration alone does not prove the payload is parsed into
+title/artist/album/artwork. A live trace should now focus on the already narrowed
+chain: iAP2 callback -> PostThreadMessage(message 4) -> key 0x0290 broker match
+-> active listener/state handler -> any IPC or B_CAN send.
+
+The direct Ghidra 12.1.3 import and full autoanalysis were used because REA's
+Ghidra provider could not load this Windows CE SH4 PE machine type. Target
+firmware binaries remain unchanged; Ghidra project annotations were updated
+locally during analysis.
+
+
+Static follow-up: metadata sequence and CD display path (2026-11-11)
+--------------------------------------------------------------------
+
+The 0x0290 event is a sequencer trigger, not a parser entry point. The
+StartNowPlaying wait handler at 0x00248d24 compares the incoming key with 0x0290,
+clears two fields in its sequence context, and returns the sequencer's success
+status. It does not read the 0x0448-byte payload as title/artist/album data.
+
+NEventWatcher also contains a distinct GetTrackInfo request/response path. The
+request routine at 0x00235d40 recognizes a SEQGetTrackInfoRequest object and
+constructs an ADCL request. Its response-side setters include
+GetTrackInfoResponseSetTotalTime, SetTrackGenre, SetTrackTitle, SetAlbumName,
+SetArtistName, SetComposerName, SetHasArtwork, and SetReleaseDate. The artwork
+field is stored at object offset 0x34; release-date bytes occupy offsets
+0x3c through 0x43. This proves the firmware has data structures and code to
+represent these metadata fields. It does not yet prove that the CarPlay event
+populates this response object or that the object is forwarded to Player.
+
+A separate legacy iAP1 path has receive callbacks for indexed playing-track
+title, artist, and album. They post thread-message 4 records with keys 0x0233,
+0x0234, and 0x0235 respectively (each record is 0x0c bytes). These are explicitly
+labelled iAP1; do not assume they are the CarPlay iAP2 metadata path. The iAP2
+NowPlayingUpdate callback remains a separate callback using key 0x0290 and a
+0x0448-byte copy.
+
+Player.exe contains a UICD_TrackListInfo implementation. Recovered methods
+allocate and populate track-list records and copy several text fields into a
+shared object before sending a Player message. Player also contains
+AVMsg_RNCDDetailedTrackInfo and an AbstractRN_ExtDisp_CD type, while its
+CarPlay external-display path remains the separate RN_ExtDispCarPlay status
+notification. These establish distinct CD and CarPlay display components; the
+actual method that converts the CD message to a B_CAN frame has not been
+identified.
+
+Communication.exe has a generic SendCANData path that validates CAN type,
+permissions, protocol entries, and data length before sending. CANMsgLib.dll has
+serializers for CANMsg_BCAN_METER_NAVI_RMD and CANMsg_BCAN_MET_CUSTOM that build
+11-byte and 12-byte buffers. The static cross-module connection from
+UICD_TrackListInfo / RN_ExtDisp_CD to either serializer and then to the generic
+CAN sender remains unproven. Full Ghidra autoanalysis did not recover useful
+function coverage for the relevant Communication.exe send-site references;
+manual static analysis still identifies the generic sender but not the caller
+that formats song metadata.
+
+Current static conclusion
+------------------------
+NEventWatcher receives an iAP2 NowPlayingUpdate and routes it through a
+sequencer event. It separately implements track-info fields, but the connection
+between those pieces is not established. Player has CD metadata/display code,
+and Communication/CANMsgLib can send B_CAN frames, but the exact CD-to-B_CAN
+formatting path is still unknown. CarPlay's known RN_ExtDispCarPlay call sends
+status, not track metadata. Static analysis has therefore narrowed the likely
+missing link to the handoff from the CarPlay/iAP2 metadata sequence into Player's
+external-display/CD-style metadata path or an equivalent B_CAN message builder.
+
+Static follow-up: StartNowPlaying metadata request sequence (2026-11-11)
+-----------------------------------------------------------------------
+
+A deeper pass through the NEventWatcher sequencer shows that the 0x0290
+notification is a wake/transition event, after which StartNowPlaying performs
+additional iAP2-style requests. It is not the only metadata event in the flow.
+
+The StartNowPlaying state handlers include a current-playing-track-count wait,
+a current-playing-track-index wait, and an ExtendedReturnIndexedPlayingTrackInfo
+wait. The latter stores the returned count and calls a wrapper at 0x0025d268
+with the selected track index and sequence context. The next handler consumes
+the return status and iterates the index while it is below the stored count,
+issuing another indexed-track-info request per iteration. A subsequent
+DisplayRetIndexedPlayingTrackInfo handler advances the sequence or completes
+it. This establishes an active request/response path after the NowPlayingUpdate
+notification, although the wrapper’s lower-level ADCL payload layout and the
+field-to-Player handoff are still unresolved.
+
+There is also a distinct SeqGetTrackInfoRequestSub state machine at 0x0024e7b0.
+It examines a metadata-selection bitmask, clears one selected bit, and dispatches
+a request with a selector value; it repeats through the selected fields and
+sets an error state if a request fails. The metadata response setters previously
+identified (title, album, artist, genre, duration, composer, artwork flag, and
+release date) are referenced as data-table entries rather than direct calls.
+This is consistent with virtual/callback-table dispatch and explains why normal
+call-graph xrefs did not reveal a direct consumer. It still does not prove that
+this separate request object is populated by the CarPlay indexed response.
+
+The additional cross-reference pass on Player’s RNCD RTTI and CANMsgLib’s
+message-class tables did not reveal a static caller chain. The CANMsgLib data
+contains repeated 0x50-byte records pointing at common virtual routines, but
+Ghidra did not identify code references to the candidate meter-message vtables
+or connect them to Player’s CD track-list handler. The Player CD methods
+continue to show Micon message construction and object-field copies, without a
+recovered B_CAN serializer call.
+
+Updated static conclusion
+-------------------------
+CarPlay metadata acquisition appears implemented beyond the initial event: the
+0x0290 notification transitions the StartNowPlaying sequence, which then asks
+for indexed playing-track information and iterates the returned track count.
+NEventWatcher also has generic per-field metadata query and response machinery.
+The strongest remaining unknown is downstream: which response handler populates
+usable title/artist/album/artwork values, how Player receives them, and which
+CD-style or equivalent message builder encodes them for B_CAN. Static analysis
+has not yet established that CarPlay fields reach the iMID.
+
+Remaining static work is now limited to resolving indirect Micon/virtual dispatch
+and identifying the concrete Player-to-CAN caller. Current Ghidra analysis has
+not recovered those call edges from these stripped/dynamically dispatched
+Windows CE SH4 components. Live observation would be the next way to validate
+the active callbacks and IPC payloads, while any eventual firmware change can
+remain narrowly scoped to the downstream metadata-to-display bridge.
+
+Static follow-up: comparison with iPod, Bluetooth, and USB sources (2026-11-11)
+-------------------------------------------------------------------------------
+
+The extracted components show that non-CarPlay sources have explicit,
+source-specific metadata plumbing. This gives a useful comparison point for the
+CarPlay gap.
+
+iPod:
+  * NDeviceLib.dll contains NIPodTrackInfoMessage and separate artwork message
+    types for format, info, image data, and times, plus title-list messages.
+    Their DoAction methods dispatch through virtual calls on an application
+    handler object. Artwork image response code allocates a binary buffer and
+    stores image data and image dimensions/format fields.
+  * Player.exe imports a large NDeviceLib ordinal API. Its routine at
+    0x0025814c populates a target object through a family of NDeviceLib setter
+    APIs; these setters write scalar/string-like fields and set a presence
+    bitmap. NIPodTrackInfo is also present in Player RTTI. The exact labels for
+    each field in this setter family are not recovered, and this routine alone
+    does not prove delivery to the iMID.
+  * Player has dedicated iPod external-display types and an iPod playing manager
+    and image-file manager. This is a separate source adapter around the
+    shared iPod/device message layer.
+
+Bluetooth audio:
+  * Player contains AVMsg_RNBTAudioTrackInfo and BTA track-info request/event
+    types, including versioned current-track-info requests. It also has
+    AbstractRN_ExtDisp_BTA / RNApp_ExtDisp_BTA classes and a BTA playing manager.
+    Thus Bluetooth metadata has its own request/message and external-display
+    components; the static cross-module route to a B_CAN frame remains open.
+
+USB:
+  * Player contains AbstractRN_ExtDisp_USBDevice and typed USB artwork message
+    and request classes for artwork format, image, and information. The media
+    player also has USB/audio-file metadata parsers and artwork code. These are
+    source-specific handlers, not evidence that the USB or iPod implementation
+    is reused by CarPlay.
+
+Comparison to CarPlay:
+  * CarPlay's known RN_ExtDispCarPlay route is a status notification. The
+    CarPlay iAP2 callback and the indexed-track response tables now show that
+    NEventWatcher can receive and represent text metadata and has separate
+    artwork query/response sequencers.
+  * iPod, Bluetooth, and USB have identifiable Player-side source adapters and
+    typed external-display messages. The missing CarPlay link is therefore most
+    likely in source adaptation/dispatch from NEventWatcher into Player's
+    external-display path (or a parallel B_CAN builder), rather than absence of
+    all metadata capability in the radio. This is a static inference; the exact
+    CarPlay-to-Player and Player-to-B_CAN call edges are not yet recovered.
+
+Practical implication for a minimal future change:
+  First validate whether the live iAP2 indexed response updates any NEventWatcher
+  metadata object and whether Player receives a corresponding message. If the
+  iPod/BTA/USB external-display interface can accept equivalent fields, the
+  narrowest likely change is to adapt the CarPlay response to that existing
+  Player-side interface; if not, the message-to-B_CAN formatting path must be
+  identified before choosing a patch point. No firmware was modified.
+
+Static follow-up: iPod adaptation path (2026-11-11)
+--------------------------------------------------
+
+The initial iPod follow-up confirms a Player-side conversion step but does not
+yet prove that it is the iMID output route:
+
+  * Player routine 0x0025814c converts a populated track-like record into a
+    NDeviceLib object by calling a sequence of NDeviceLib ordinal setters. The
+    setters conditionally populate multiple fields and presence bits. Field
+    names remain unresolved, so this cannot yet be treated as a confirmed
+    title/artist/album mapping.
+  * The record-to-object conversion is called from a larger, incompletely
+    recovered Player dispatch path. Its caller includes indirect calls and
+    Ghidra did not recover the owning function boundary, so the source and
+    downstream consumer are still uncertain.
+  * Player has a distinct iPod playing manager and image-file manager. This
+    supports iPod as a better candidate than USB for semantic track metadata;
+    USB additionally has file/audio parsing context. It does not establish
+    which route requires fewer binary changes.
+  * In CANMsgLib.dll, the B_CAN metadata serializer references found so far are
+    exports/table entries, not direct callers. The concrete sender is likely
+    in another component or behind indirect dispatch; the iPod-to-B_CAN edge
+    is still missing.
+
+Current assessment: iPod remains the leading adaptation candidate for metadata
+fields, with USB less attractive because of its file-oriented path. This is a
+relative architectural inference, not a measured patch-size conclusion. Before
+choosing an implementation point, recover the iPod record's field labels and
+trace its downstream display/Micon message into the B_CAN sender. No firmware
+was modified.
+
+Display-bus scope clarification (2026-11-11)
+--------------------------------------------
+
+The B_CAN target applies to the newer 2015-2016 iMID variant paired with this
+CarPlay-capable head unit. The user's installed older iMID is believed to use
+DUET because it is an older screen paired with the newer head unit. The archived
+forum quote is a useful lead, not independently verified here. Treat the
+current reverse-engineering target as the newer B_CAN iMID; keep DUET as a
+separate later output-path investigation rather than assuming B_CAN reaches
+the installed screen.
+
+Additional component boundary evidence:
+
+  * Player.exe has the source track-info and external-display classes but no
+    direct MiconMsgLib imports in its analyzed import table. The Player-to-
+    display/control boundary therefore appears to use another IPC/message layer
+    or indirect service dispatch; it is not yet mapped to the CAN serializer.
+  * HMIManager.exe contains CANMsg_Forwarder code. The recovered routine
+    transforms generic incoming CAN data into eight-byte records and hands it
+    to a forwarding interface. This is framing/transport behavior; it does not
+    identify track fields or prove that it is the iMID Now Playing sender.
+  * Communication.exe has generic CANGateway/SendCANData functionality. That
+    establishes CAN-gateway facilities, not the specific instrument-cluster
+    metadata path.
+
+Investigation scope and artifact recovery note (2026-11-11)
+-----------------------------------------------------------
+
+  * The current output-path target is the newer 2015-2016 iMID variant that
+    pairs with this CarPlay-capable HU and is believed to use B_CAN. The
+    archived forum quotation is not independently verified and is treated as a
+    lead. The user's installed older iMID is believed to use DUET; that is a
+    separate later path and should not be used to interpret the newer-iMID
+    investigation.
+  * The initial NK_extracted tree contains the Windows CE base image and system
+    files, but not the application component files previously analyzed as
+    AV.exe, Player.exe, Communication.exe, and related modules. Those modules
+    were in a separate extraction at /private/tmp/crv-navi-extracted. They have
+    now been recovered and copied, with all 492 extracted files, to the durable
+    path firmware/MEF_extracted. SHA-256 values for all files are recorded in
+    firmware/analysis/MEF_extracted_SHA256.txt; the seven key binaries were
+    checked against the original extraction and match exactly.
+  * A fresh Binwalk carve of SwUpdate.mef recognizes gzip payloads named
+    NK.bin and OpeningDA_US.bin, plus many embedded image assets. It does not
+    recover the CarPlay/Player application executables as standalone files.
+    The raw MEF contains component-name strings, but the current local carve is
+    insufficient to rebuild the executable inputs; do not treat that as proof
+    that those components are absent from the package.
+  * REA's native PE loader does not support this firmware's SH4 PE machine
+    type, and REA's firmware extraction provider requires Linux plus a
+    caller-supplied Unblob executable. Direct Ghidra 12.1.3 works: the previous
+    420 MB Ghidra project has been copied to firmware/GhidraProjects/crv-bcan,
+    and the analysis scripts and new outputs are being kept under
+    firmware/GhidraScripts and firmware/analysis. A headless reopen of the
+    preserved Player.exe project succeeded, confirming the existing analysis
+    database is usable.
+
+Static continuation checkpoint (2026-11-11)
+-------------------------------------------
+
+  * The preserved project was reopened in headless Ghidra. A fresh full Ghidra
+    analysis of the durable NEventWatcher.exe was added to that project. Its
+    project database is now durable at
+    firmware/GhidraProjects/crv-bcan.rep; analysis scripts and outputs are in
+    firmware/GhidraScripts and firmware/analysis.
+  * NEventWatcher has the callback ADCL_iAP2_AplReceiveNowPlayingUpdate at
+    0x0026313c. Its data includes a packed 0x0290 event identifier and 0x0448
+    byte payload size. The callback allocates/copies the payload, builds a
+    20-byte event descriptor, then queues it through FUN_0023c068 as
+    worker-thread message type 4. FUN_0023c068 obtains thread slot 1 through
+    FUN_0022e93c, copies the descriptor, and calls PostThreadMessageW. This is
+    an internal NEventWatcher handoff, not a direct Player or CAN call.
+  * The iAP2 sequencer has string/source evidence for request and response
+    actions that set total time, genre, title, album, artist, composer,
+    artwork-available state and release date. It has separate artwork
+    format/info/image/times requests and response types. iAP1 callbacks for
+    indexed track title/artist/album/artwork also exist, but are distinct and
+    must not be conflated with CarPlay's iAP2 NowPlayingUpdate callback.
+  * NEventWatcher imports GetMessageW and PostThreadMessageW via wrappers.
+    The queue helper and two message-loop functions have been mapped, but the
+    exact consumer/dispatch case for the queued type-4 event and the mapping
+    from the sequencer's populated track fields to a Player-facing message
+    remain unresolved. The iAP2 callback itself only establishes receipt and
+    enqueueing.
+  * CANMsgLib candidate B_CAN metadata serializers at 0x412c58c4
+    (METER_NAVI_RMD) and 0x412c5d70 (MET_CUSTOM) have references within
+    CANMsgLib to export/registration tables, but the recovered project shows
+    no direct code callers there. The CANMsg_BCAN_* source-path strings in
+    udevice.exe have no code xrefs in the current Ghidra trace; they are not
+    evidence that udevice actively sends Now Playing data.
+  * NEventWatcher imports 58 ordinal functions from NEventBaseLib.dll. Direct
+    Ghidra analysis of that dependency recovered named framework strings and
+    implementations for NEventTransmitter::PostEvent, NEventWatcher,
+    NEventHandler::DispatchEvent, NEventBaseProxy, and NHandlerProxyBase. This
+    is a concrete event/handler framework candidate for cross-component
+    delivery. The exact mapping of NEventBaseLib export ordinals to those APIs
+    and the CarPlay track event's handler registration are still unresolved.
+    The iAP2 callback itself has no direct NEventBaseLib callsite in the
+    current trace; the likely join may be later in sequencer processing.
+  * Durable output pointers: analysis/NEventWatcher-iAP2-Metadata-Trace.txt,
+    analysis/NEventWatcher-iAP2-Callback-Decomp.txt,
+    analysis/NEventWatcher-Event-Queue.txt,
+    analysis/NEventWatcher-Message-Loop-Callers.txt,
+    analysis/CANMsgLib-Serializer-Callers.txt, and
+    analysis/udevice-BCAN-Track-Crossrefs.txt. SearchFunctionNames.java,
+    ListExternalSymbols.java and TraceExternalRefs.java were added to
+    GhidraScripts for the current pass. NEventBaseLib.dll was imported into
+    the preserved Ghidra project; its traces are in
+    analysis/NEventBaseLib-message-strings.txt and
+    analysis/NEventWatcher-NEventBaseLib-Callsites.txt.
+
+Next static probes (highest ROI):
+
+  1. Recover NEventWatcher's type-4 thread-message dispatch/consumer and trace
+     the resulting Now Playing data object to its outbound NEvent/AV message.
+     Inspect the NEventBaseLib ordinal export map and handler registration to
+     see whether this is an internal event-framework route.
+  2. Identify the Player/AV consumer for the same message and follow its
+     source-display adapter to the true B_CAN serialization/send caller.
+  3. Compare one confirmed display-capable source (CD first, then iPod/BTA/USB
+     if needed) at the common message boundary. Stop static work if the call
+     chain remains indirect after these targeted checks; live observation of
+     source metadata and B_CAN traffic then has higher value than more broad
+     string or symbol searches.
+
+Static continuation checkpoint (2026-11-11, focused event/Player trace)
+-----------------------------------------------------------------------
+
+New durable outputs from this pass:
+
+  * analysis/NEventWatcher-NowPlaying-Handler-Xrefs.txt
+  * analysis/NEventWatcher-RTTI-Pointer-Xrefs.txt
+  * analysis/NEventWatcher-EventQueue-Caller-Trace.txt
+  * analysis/Player-iPod-Event-Handlers-Decomp.txt
+  * analysis/Player-iPod-TrackInfo-Conversion-Decomp.txt
+  * analysis/Player-ExtDisp-Source-Strings.txt
+  * analysis/Player-PlayingTrackInfo-EventTables.txt
+  * analysis/Player-PlayingTrackInfo-Subscribers-Decomp.txt
+  * analysis/Player-PlayingTrackInfo-Subscriber-Objects.txt
+
+Refinements and new observations:
+
+  * The iAP2 callback's helper is invoked as `(thread_slot=1, message_type=4,
+    descriptor, descriptor_size=0x14)`. The callback descriptor holds the
+    iAP2 event ID (0x0290), an opaque/copied payload pointer, and size 0x0448.
+    The helper resolves slot 1 from NEventWatcher's thread-ID table, posts a
+    thread message, and has special processing for message type 4. Its many
+    callers include numerous iAP1/iAP2 receive callbacks, so this is the
+    general sequencer-to-worker queue, not a CarPlay-only output route.
+  * NEventWatcher contains a worker dispatch routine at 0x0022ee60 that
+    switches across sequencer operation codes 1..0x33 and invokes indirect
+    handlers. This confirms a large internal sequencer dispatcher, but static
+    work has not yet matched the NowPlayingUpdate payload event to a concrete
+    handler that posts a Player-facing metadata event. Generic message-loop
+    functions alone do not establish that join.
+  * iPod Player event handlers at 0x0020c49a (track-info event) and 0x0020d2ce
+    (start-now-playing event) are real callbacks. They resolve a Player object
+    and invoke virtual methods at offsets 0xf4 and 0x140, respectively. This
+    establishes a structured iPod event-to-Player object path, but not yet the
+    secondary-display/B_CAN route.
+  * Player routine 0x0025814c conditionally converts a track-like record into
+    an NDeviceLib object via ordinal setters. It checks multiple field-presence
+    flags and copies value slots; without NDeviceLib type/ordinal recovery the
+    fields cannot safely be labeled title/artist/album/artwork.
+  * Player contains 14 static registrations of the event string
+    `PlayingTrackInfoUpdated`. A sampled registration record contains the event
+    string, a global subscriber-object slot, a wrapper callback, and a cleanup
+    callback. The wrapper calls NSTANDARDLIB ordinal 220. This is evidence for
+    an internal Player event/subscription mechanism used by several UI/service
+    objects; it does not identify which registrations are external-display
+    adapters, nor prove that CarPlay publishes this event.
+  * Important correction to the previous checkpoint: matching NEventBaseLib
+    ordinal numbers across Player and NEventWatcher are not evidence that the
+    two components share metadata dispatch. The mapped ordinal 119/120 entries
+    wrap HeapAlloc/HeapFree; ordinal 3 is a small base-object initializer.
+    Other shared exports are generic object/thread helpers. Named framework
+    strings in NEventBaseLib make an event framework a candidate, but the
+    CarPlay event registration/consumer is still unproven.
+
+Current static stop line remains the same: the callback's event reaches the
+NEventWatcher worker queue, but its payload consumer and any cross-process
+metadata emission have not been joined to Player, AV, or the B_CAN sender.
+Next focused checks are: recover the selected NEventWatcher sequencer case;
+resolve the NDeviceLib setter ordinals using its class/RTTI or export metadata;
+identify whether any `PlayingTrackInfoUpdated` subscriber is a source external
+display class; then compare that interface with the CarPlay status-only path.
+
+Handoff framing and bounded-knowledge note (2026-11-11)
+-------------------------------------------------------
+
+Overall goal for the next analyst: understand, from the shipped firmware, the
+existing source-to-secondary-display path and locate the earliest narrow
+integration point where CarPlay metadata could reuse it. The intended future
+result is song/track name, artist, album, and possibly artwork on the newer
+2015-16 B_CAN iMID, using as little firmware change as possible. This work is
+investigation only; no firmware has been modified. The user's currently
+installed older iMID is a separate, later DUET problem.
+
+Transport clarification: USB is the established wired iPhone/CarPlay transport
+possibility. Wireless CarPlay can use Wi-Fi in general, but this investigation
+has not established that this specific Honda HU supports wireless CarPlay.
+Any earlier Wi-Fi mention was a general possibility, not a unit-specific
+finding; do not spend more static effort on it unless the user asks.
+
+Source identity versus metadata: no recovered B_CAN message or iMID-facing
+serializer yet answers whether source identity is encoded in the same frame as
+track fields. Current firmware evidence points to distinct internal concepts:
+per-source adapters/external-display status (including a CarPlay status-only
+notification that can report Apps) and track metadata/update events. It is
+reasonable to treat source selection and song metadata as potentially separate
+inputs to the iMID until the actual B_CAN sender/message definition is traced.
+This is an inference from architecture, not a proven wire-format fact. The
+iAP2 NowPlayingUpdate event has been observed in NEventWatcher, but we have not
+established whether its payload includes a source/app identifier.
+
+Final focused static result before pausing (2026-11-11)
+--------------------------------------------------------
+
+New durable outputs:
+
+  * analysis/NDeviceLib-TrackMetadata-Type-Trace.txt
+  * analysis/NDeviceLib-Player-Setter-Ordinal-Decomp.txt
+  * analysis/NDeviceLib-Player-Setter-Xrefs.txt
+  * analysis/NDeviceLib-Setter-Export-Tables.txt
+
+NDeviceLib provides a more concrete object boundary for the iPod/source path:
+
+  * NDeviceLib's PE export table has ordinal base 1, 7,980 function slots, and
+    no named exports. Parsing its EAT mapped Player's imported ordinals from
+    0x0025814c to code addresses. Those functions set fields in an object at
+    offsets 0x20, 0x24, 0x28, 0x30, 0x38, 0x40, 0x4c, 0x54, 0x58, 0x60,
+    0x7c, 0x80, 0x88, 0x8c, 0x94, and 0x9c and set presence bits in a bitmap
+    at offset 0xa4. Exact ordinal-to-address mapping and decompilation are in
+    NDeviceLib-Player-Setter-Ordinal-Decomp.txt. This confirms a structured
+    record with a field-presence mask; it does not label the fields or identify
+    the destination consumer.
+  * NDeviceLib also contains named strings and implementations for
+    `NAudPlayFileInfoEvent::SetTitle`, `SetArtist`, `SetAlbumArtist`, and
+    `SetAlbum`, plus a broad `NIPod*Message` family including track info,
+    artwork, playing-track number, and StartNowPlaying. The named string
+    setters copy UTF-16 values into owned storage. This is a promising generic
+    audio metadata object family, but there is no evidence yet that Player's
+    0x0025814c conversion targets that class or that CarPlay is adapted to it.
+  * If another static session is desired, the next bounded probe is to map the
+    setter EAT entries to RTTI/constructor data and check whether the
+    0x0025814c conversion publishes `PlayingTrackInfoUpdated` or calls an
+    external-display adapter. If those edges remain indirect, stop static work
+    and move to live observation.
+
+Static work is paused at the user's request. The highest-value next evidence
+is a bench comparison of a known working source (CD or iPod) and CarPlay while
+capturing HU-to-iMID bus traffic and correlating any accessible HU event/log
+path. Current static traces establish CarPlay metadata receipt and candidate
+internal abstractions, but not runtime delivery to B_CAN or the iMID. No
+firmware was modified.
+
+Resona/Syscon architecture and Phase 1 protocol decode (2026-11-11, Claude)
+---------------------------------------------------------------------------
+
+Full detail: analysis/Resona-Protocol-Phase1.txt (tables in analysis/Resona-Parts-and-Routing.txt).
+
+  * The iMID path is not a WinCE B-CAN serializer. Every source's external-display
+    output is a Resona RPC "notify" from RN_ExtDisp_<source> (hosted in Player.exe,
+    site 5) to RN_GADISP (part 0x36), which runs on site 0 = the sub-CPU ("Syscon",
+    reached over HSCIF). CarPlay's RN_ExtDispCarPlay (0x48) f0 goes to the same GADISP,
+    but carries only {connect_status, connect_type, status}; APPS = {1, 2, 0x10}.
+  * The sub-CPU firmware is the SwUpdate.mef SYS_INF section (copied to
+    analysis/MEF_sections/SYS_INF_subcpu.bin). Byte statistics suggest Renesas RX
+    (unconfirmed). It has the same Resona part records with identical IDs and counts.
+  * Resona frame: 7-byte header (src, dst, '$', flags, 0, seq u16), then part ID,
+    function number, u16 tag, then the pushed payload. Text fields are blobs
+    [u8 type][u16 len][bytes].
+  * iPod (0x3d), BTA (0x39) and AudioFile (0x37) each have a function-5 notify whose
+    payload holds 4-6 text blobs, very likely title/artist/album. Field labels and the
+    sub-CPU's source gating are the next questions (Phases 2 and 3).
+  * This reframes the earlier CANMsgLib/NEventWatcher stop line: the B-CAN frames for
+    iMID text are most likely built on the sub-CPU, so they have no WinCE callers.
+
+Phase 2: ExtDisp field structure and source selection (2026-11-11, Claude)
+--------------------------------------------------------------------------
+
+Full detail: analysis/Resona-ExtDisp-Phase2.txt.
+  * Player sends track text to the sub-CPU one field per message (RN_ExtDisp_<src> f5),
+    with a selector saying which field is valid: iPod u32 mask (9 fields incl. 5 text),
+    BTA kind 0..3 (4 text), AudioFile kind 1..6 (6 text). GADISP can also request fields.
+  * Slot-to-label mapping (title/artist/album) is still tentative. The cheapest proof is a
+    test build that sends a distinct marker string per slot.
+  * The hub RN_ExtDisp (0x34, AV.exe) f0 tells GADISP the current source (5-byte record) per
+    display position. So source identity is explicit and is the likely reason CarPlay
+    shows "Apps". Decoding the CarPlay vs iPod/USB/BT source records is the next step,
+    then Phase 3 (how GADISP uses them).
+  * Source IDs decoded (analysis/AV-AudioSource-ID-Table.txt): iPod 0x75, USB files 0x63,
+    BT audio 0x76, CD 0x32, CarPlay USB 0xf3 (group 0x10 with MirrorLink = "apps" group).
+    The AMM/ExtDisp source record starts with this ID.
+  * Display scope: the 2015-16 iMID gets everything from the HU over B-CAN (the HU plays USB
+    itself). The user's 2012-14 iMID plays USB itself and talks DUET; this HU has no DUET
+    path, so DUET support is a separate future project.
+
+Phase 3 checkpoint: sub-CPU GADISP (2026-11-11, Claude)
+-------------------------------------------------------
+
+Full detail: analysis/SubCPU-Phase3.txt.
+  * The sub-CPU is NEC/Renesas V850 (not RX). Image base = file offset + 0x14d00. It is
+    imported into the Ghidra project as SYS_INF_subcpu.bin (V850, analyzed).
+  * GADISP runs an event x state table (0x171c8, 13 states). iPod track text is accepted only in
+    state 7, BTA text only in state 8; everything else drops it.
+  * The state comes from the sub-CPU's own current audio-source kind (gp+0x6016 ->
+    gp-0x11e1 -> switch in FUN_0003d5d4): iPod kind 0x10 -> state 7, BTA 0x12 -> state 8.
+    CarPlay most likely lands in state 11 (the projection/"Apps" state; not yet proven).
+  * So the "Apps" decision is on the sub-CPU. A WinCE-only change that sends iPod text during
+    CarPlay would be dropped. The smallest candidate patch is a 4-byte table entry in the
+    sub-CPU (iPod-text row, state 11 -> handler 0xf4c90), plus WinCE sending the text. Whether
+    the meter then renders it is the next question.
+  * Step 1 (same day): CarPlay USB (AV 0xf3) -> sub-CPU kind 0x16 -> GADISP state 11, confirmed
+    via the sub-CPU's AV-ID->kind table (analysis/SubCPU-AVSource-to-Kind-Table.txt). User
+    accepts "CarPlay shown as iPod". Proposed 2-byte sub-CPU patch: GADISP switch entry for
+    kind 0x16 (file offset 0x28d1c, 0xff38 -> 0xfea3) routes CarPlay to the iPod display state 7,
+    without touching audio routing. Still needed: the WinCE side sending iPod-style
+    status/text during CarPlay, and the SYS_INF checksum (not a simple CRC32/sum).
+
+Radio-side bridge + design doc (2026-11-11, Claude)
+---------------------------------------------------
+  * analysis/Radio-Side-Injection-Analysis.txt: the iPod ExtDisp send chain in Player
+    (OnTrackInfoEvent FUN_0020c470 -> UIExtDisp_iPodCache -> FUN_00036300/FUN_0003741c ->
+    RN_ExtDisp_iPod f0/f2/f5 stubs). CarPlay metadata (NEventWatcher iAP2 0x0290) has no edge
+    to it. Recommended bridge: CarPlay.exe formats RN_ExtDisp_iPod f0/f2/f5 from CarPlay fields
+    and answers GADISP f1/f3/f4 requests (option C1).
+  * DESIGN-CarPlay-to-iMID.txt: consolidated design (goal, architecture, the 2-part fix,
+    deployment gate, verification, risks, artifact map).
+  * Visual published as a claude.ai artifact (signal-path + the 2-byte-patch decision diagram).
+
+Deployment gate: section-checksum analysis (2026-11-11, Claude/Opus 4.8)
+-----------------------------------------------------------------------
+Full detail: analysis/MEF-Section-Checksum-Notes.txt. Picked back up on 4.8 after the 5.5 block.
+  * Built a 7-pair oracle from the MEF section table (data -> 32-bit checksum per section).
+  * Ruled OUT (tested against the oracle): all common CRC-32 variants, sum8/sum32/adler32/
+    fletcher32/xor32, and multiply-add/xor word hashes. It is a custom algorithm.
+  * Located the verification code: Diag.exe UILoading_UpdateDataFile::Check ("LoadingData
+    CheckSum" = the per-section check) and ::CheckSum (ability-config block). LoadingApp.exe
+    likely does flash-time verification too. Diag.exe imported+analyzed in the project.
+  * Did NOT isolate the checksum helper itself (SH-4 auto-analysis didn't form the functions).
+    That decompile is the remaining step. Reusable search scripts: GhidraScripts/python/
+    {cksum_id.py, ck2.py}. Fastest practical move: SER_MSG.LOG to see which gate actually
+    rejects a modified package; and evy0311's (unpublished) solution short-cuts this.
+
+Deployment gate SOLVED (2026-11-11, Claude/Opus 4.8)
+----------------------------------------------------
+Full detail + recipe: analysis/MEF-Section-Checksum-Notes.txt. Decompiled LoadingApp.exe
+(the pre-OS updater): NDataUpdateBase::WriteNorFlashCheck, NDiscLoading::disc_data_check,
+up_Check_MefFile. Every integrity value in SwUpdate.mef is the same function:
+    checksum = (~(sum of bytes)) & 0xFFFFFFFF   (one's-complement 32-bit byte sum)
+Three checks, all this algorithm: header @0x00 = ~sum(0x04..0x0FFF); file size @0x14; each
+section's ~sum in its NAME_INF entry. Verified against all 7 sections AND the header (the
+earlier brute force missed it only because it tested -sum, not ~sum). The AbilityFile check
+Diag.exe does IS the header checksum (no separate field). Repack helper that recomputes all
+three: GhidraScripts/python/mef_repack.py (confirmed: reports every value "ok" on the stock .mef).
+Remaining unknown: whether the sub-CPU bootloader independently checks SYS_INF over its serial
+download (unexamined). The WinCE bridge half may avoid the package entirely via the SD-card path.
+
+Sub-CPU validation + SD-card confirmation (2026-11-11, Claude/Opus 4.8)
+----------------------------------------------------------------------
+From decompiling LoadingApp.exe's update classes:
+  * The SYS section is itself a sub-CPU image with a 0x200-byte header; image[4:8]=0xfa40da87
+    = ~sum(payload 0x200..0x200+0x16b100). Verified. This internal self-checksum is almost
+    certainly what the sub-CPU bootloader verifies, so the 2-byte patch must fix it too
+    (SYS+4 = MEF 0x4ad4804). mef_repack.py now fixes it automatically; full patch->repack->
+    verify tested consistent.
+  * Sub-CPU download (NDataUpdateSyscon): block send + per-block ACK; completion = fixed cmd
+    71 44 44 12 00; NO checksum transmitted to the sub-CPU. So the sub-CPU validates its own
+    received image. Its bootloader is not in our files, so a check beyond the internal ~sum
+    can't be ruled out statically — confirm by HSCIF capture / SER_MSG.LOG before flashing.
+  * Internal SD card CONFIRMED: the updater has both WriteNorFlash* (NOR) and WriteSdCard*/
+    WriteSdCheck* (SD) paths; flag-1 sections go to SD/NOR at their loadaddr, flag-2 (SYS) to
+    the sub-CPU. So the unit has a NOR flash AND an internal SD. Back up the (password-locked)
+    SD before any flashing; tools/password: github.com/evy0311/honda-sd-card-tools.
+
+DUET bridge option for the INSTALLED 2012-14 iMID (2026-11-11)
+--------------------------------------------------------------
+Full detail: analysis/DUET-Bridge-Option.txt.
+  * The HU has ZERO DUET support (verified: no DUET strings in any WinCE binary or the V850
+    image), so native DUET output is not possible.
+  * The 2015-16 iMID has no usable video input — user bench-tested: pins exist but unlabeled,
+    video in produces nothing. Almost certainly a depopulated board variant, not a disabled
+    feature, so it cannot be enabled in firmware. Do not pursue.
+  * Therefore an external ESP32 B_CAN -> DUET converter is the "have both" path: the installed
+    2012-14 iMID keeps its front-camera video input untouched AND gains Now Playing by
+    translation. Works for iPod/USB/BT/CD with NO firmware change (stage 1); CarPlay added later
+    via the 2-byte sub-CPU patch + WinCE bridge (stage 2).
+  * Gated on reverse-engineering DUET. Best enabler: the user owns the original 2012-14 radio
+    AND the 2012-14 iMID, so the DUET link can be captured on the bench.
+
+Camera-on-HU-screen path + corrections (2026-11-11)
+---------------------------------------------------
+Correction: earlier claim that the 2015-16 iMID is "verified depopulated / no video" was
+overstated — the user's bench test was inconclusive (hadn't triggered video-input mode). User's
+better model: across CR-V 2012-16 the camera goes wherever a SCREEN is (radio screen -> camera
+there + B_CAN text iMID; no-screen radio -> video+DUET iMID). The retrofitted CarPlay HU HAS a
+screen, which enables a second path:
+  * HMIManager.exe has native camera DISPLAY support on the HU screen: rear, front/corner
+    (FrontCornerCameraDisplay + setting + guidelines/aiming), wide/MVC, LaneWatch.
+  * Camera presence/type is a settable model parameter (Diag.exe reads cameraType/cameraTypeSub1/
+    rearCameraPresent from a vehicle/model-settings object; FUN_00060bc8 / FUN_000685b4 are the
+    config-field accessors).
+  * So front camera on the HU screen is firmware-supported + config-driven. Needs: a 2015-16
+    B_CAN iMID (native Now Playing), confirming the HU physically accepts the front camera input,
+    and setting camera config. Avoids DUET entirely.
+Full detail + path comparison: analysis/DUET-Bridge-Option.txt.
+
+Why the HU firmware "has" the front camera (2026-11-11)
+------------------------------------------------------
+The HU is Honda's Multi-View Camera (MVC)-capable variant — one part across trims, carrying the
+full stack: FrontCorner camera, RearWide, MVC, LaneWatch (HMIManager display/setting/aiming
+screens; Diag has MVC_CAM_SW + corner-camera adjustment). Camera package is selected by the
+cameraType/cameraTypeSub1/rearCameraPresent model config.
+User's G-24 radio pinout (NAVI_15.pdf) confirms the matching physical interface: CAMERA V (video),
+CAMERA VCC/GND/SH, CAMERA BIT0+BIT1 (view select), CAMERA ADPT (adapter detect), RC GND, BACK LT
+(reverse). So it is a Honda MVC DIGITAL/selected camera interface, not an RCA composite. That is
+why the front camera can't be "triggered" as-is: it needs an MVC camera/adapter driving
+CAMERA ADPT + BIT0/BIT1, plus the cameraType config — none of which is present on a basic car.
+Implication for the camera-on-HU-screen path: the input exists but is the MVC interface, so a
+generic front camera needs an MVC-speaking adapter, not a plain hookup.
+
+CORRECTION to the "front camera" note (2026-11-11)
+--------------------------------------------------
+Earlier I framed the HU as having usable FRONT-camera support. That was an over-reach (user
+corrected). Facts:
+  * Literal "FrontCornerCamera" strings DO exist (FrontCornerCamera_tcd/Display_csc/Setting_csc),
+    but this is a SHARED Mitsubishi "Sasanqua" multi-model/multi-market build -- it also carries
+    DTV, DAB, DVD, Pandora, SiriusXM, MirrorLink, none of which a US CR-V trim has. No CR-V of
+    this gen shipped a front camera at any trim; FrontCorner is dead/other-model code, unreachable
+    on the CR-V camera config.
+  * Reachable camera support on this unit = multi-view REAR camera (normal/wide/top-down via
+    BIT0/BIT1) + LaneWatch.
+  * Pinout correction (user authoritative): CAM_V = camera power; CAM_VCC = video IN; CAM_GND =
+    power gnd; RC_GND = video gnd; SH_CAM = shield; BIT0/BIT1 = rear-cam view select; CAM_ADPT =
+    camera-ready (pulled low ALLOWS video mode, doesn't trigger); BACK_LT = ENABLES video mode
+    (reverse trigger).
+  * So there is no native front-camera mode to enable. A front camera on the HU screen would mean
+    repurposing the rear-camera input (fake BACK_LT trigger + satisfy ADPT), sharing that channel.
+
+Bus model reconciled: DUET vs GA-Net roles (2026-11-12)
+-------------------------------------------------------
+From the old iMID pinout (IMID_13.pdf) + a Russian iMID write-up + the forum capture author:
+  * GA_AUDIO_L/R+/- = analog audio to speakers; GA_BUS+/- = GA-Net (differential pair) =
+    "command interface between system units" (controls/status) -> matches firmware MiconMsg_GaNet*.
+  * DUET = audio communication with the HU; the PRIME candidate carrier of now-playing/volume/
+    source. Separate bus from GA-Net. CONFIRMS the user's hypothesis: DUET != GA-Net, different roles.
+  * GA_SYS_ON = wake line (iMID drives ~10V internally; GROUND it to wake the iMID on the bench).
+  * Old iMID also has B_CAN pins, apparently unusable for song info.
+  * The forum .logicdata ch0 is a HU HANDSHAKE (capture author's words), NOT song data -- corrects
+    our earlier read. ~350 kbit/s PWM character stands, role = handshake/init.
+=> Bridge target for "now playing" is the DUET (audio-comm) line. Decoding needs a capture of
+   DUET during playback with KNOWN track text (user's own old radio<->old iMID bench; wake via
+   GA_SYS_ON). Detail: analysis/DUET-Bridge-Option.txt, analysis/DUET-Capture-Analysis.txt.
+
+================================================================================
+2026-11-12  CarPlay "additional screen" / instrument-cluster feature — NOT in this build
+================================================================================
+Researched Apple's native CarPlay secondary-display (instrument cluster) feature, then
+grepped the HU firmware to see if it's implemented. Verdict: NO native cluster path.
+
+Apple's model (public, WWDC16/19): the cluster can be fed either (A) iAP2 METADATA that the
+CAR renders in its own UI — Route Guidance (TBT), Now Playing, Communications — or (B) extra
+H.264 video streams (iOS13+) the car just displays. Full multi-screen takeover = next-gen
+CarPlay / CarPlay Ultra (2024+), irrelevant to 2015-16 hw.
+
+Firmware evidence (MEF_extracted/fs/Windows):
+  CarPlay.exe declares exactly TWO resources to the phone: DiPOResourceMainScreen +
+    DiPOResourceMainAudio. Ownership flips DiPOEntityController(phone) <-> Accessory(car).
+    Modes tracked: screen, audio, phone, speech, tbTurn. => single MAIN-screen + audio
+    takeover only. NO cluster/secondary-display resource is advertised.
+  tbTurn / DiPOStateTurnByTurn exists but is only a mode-ownership flag (main screen); there
+    is NO secondary-display consumer to render it. Not tappable as a cluster feed.
+  HMIManager.exe: ALL layouts are 800x480 (the single main screen): RootCarPlay,
+    RootInterruptCarPlay, RootAudio, RootNavi, RootCamera, RootMirrorLink, RootRealVNC...
+    No small-display/cluster layout exists. CarPlay takes ALL_SCREEN or HALF_SCREEN of that
+    one display.
+  Only "extra display" concepts = AUX / HDMI / rse (rear-seat entertainment), full-res
+    800x480 VIDEO outputs (HDMIDisplayMyFactoryDiag, AVUIAVSystem_HDMIDisplaySize). Not the
+    text iMID, not a metadata feed.
+  Artwork = a main-screen display SETTING (AV.exe setArtworkDisplaySetting(is_display)) —
+    on/off flag, confirms no image is sent to any cluster.
+
+CONCLUSION: Apple defines the cluster-metadata feature, but Panasonic/Honda did not implement
+a CarPlay cluster consumer in this build. There is no flag that routes CarPlay now-playing to
+the iMID. Plan unchanged: extract iAP2 NowPlaying (NEventWatcher 0x0290) and bridge ourselves
+-> sub-CPU/B_CAN as "iPod" (new HU, 2-byte patch) ; -> DUET as CD/BT (old iMID). Do not
+re-chase a native CarPlay-additional-screen shortcut.
+
+================================================================================
+2026-11-12  iMID 32P pinout obtained + camera-pin correction + DUET is 3-wire
+================================================================================
+User provided the Honda service-manual "Multi-information Display Unit Connector A (32P)"
+tables (with/without navigation). Full pinout now in analysis/DUET-Bridge-Option.txt.
+Key points:
+ - DUET = 3 wires + BIDIRECTIONAL: A13 DUET_RX (RED, radio->iMID, capture target),
+   A29 DUET_TX (GRN, iMID->radio), A30 DUET_CONT (LT GRN, control). Forum capture ch0
+   "HU handshake" = the radio's DUET_RX feed. Bridge must drive A13 + answer on A29/A30.
+ - "With navigation" variant has NO DUET and NO camera pins (iMID fed over GA-Net/B_CAN
+   only) => DUET is specifically the base/no-nav audio-display link. Confirms the base
+   (video-capable) iMID is the correct bridge target.
+ - CAMERA PIN CORRECTION (supersedes the earlier "user authoritative" note at line ~762):
+   Honda table says A19 CAMERA_V = VIDEO signal (video IN); A20 CAMERA_VCC = POWER source.
+   Earlier note (CAM_V=power, CAM_VCC=video) was WRONG. Feed front-cam VIDEO to CAMERA_V
+   (A19). Verify with a multimeter before wiring.
+ - Newer iMID (78260-TR7-A150-M1, Dec 2014, Panasonic, HD Radio): forum member couldn't
+   enter video mode. Connector supports camera (pins exist in no-nav harness), so it's a
+   UNIT-level lack (depopulated video-decode hw or disabled fw), not wiring. Could NOT ID
+   the missing chip from photos (main QFP part# hidden under QR sticker). Keeps confirming:
+   retain the old video-capable iMID.

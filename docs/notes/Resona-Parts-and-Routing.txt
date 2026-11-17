@@ -1,0 +1,331 @@
+Resona part table (from CarPlay.exe, table @0x82240, 0x49 parts). Columns: id name hdr ver nfunc n2 ptrs
+  0 0x00 RN_Radio                 hdr=0x0000 ver=8 nfunc=101 n2=70 ptrs=['0x7ff48', '0x7d85c', '0x7d850', '0x7e048']
+  1 0x01  (empty -> 0x821f0)
+  2 0x02  (empty -> 0x821f0)
+  3 0x03  (empty -> 0x821f0)
+  4 0x04 RN_OutputManager         hdr=0x0004 ver=8 nfunc=41 n2=41 ptrs=['0x804d8', '0x7e978', '0x7e9c0', '0x7e984']
+  5 0x05  (empty -> 0x821f0)
+  6 0x06  (empty -> 0x821f0)
+  7 0x07  (empty -> 0x821f0)
+  8 0x08 RN_AVPlayer              hdr=0x0008 ver=8 nfunc=4 n2=4 ptrs=['0x80d3c', '0x0', '0x7ff20', '0x7ff20']
+  9 0x09 RN_SDAudio               hdr=0x0009 ver=8 nfunc=70 n2=64 ptrs=['0x80da0', '0x0', '0x7e7b0', '0x7e87c']
+ 10 0x0a RN_CDDB                  hdr=0x000a ver=8 nfunc=31 n2=31 ptrs=['0x80f08', '0x0', '0x4e520018', '0x5f49555f']
+ 11 0x0b  (empty -> 0x821f0)
+ 12 0x0c RN_UI_AV                 hdr=0x000c ver=8 nfunc=5 n2=5 ptrs=['0x8019c', '0x7ff20', '0x7fc8c', '0x7fc98']
+ 13 0x0d RN_AreaInfo              hdr=0x000d ver=8 nfunc=6 n2=6 ptrs=['0x81e84', '0x0', '0x4e52001b', '0x5f49555f']
+ 14 0x0e RN_iPod                  hdr=0x000e ver=8 nfunc=60 n2=59 ptrs=['0x81188', '0x0', '0x7ef0c', '0x7edc8']
+ 15 0x0f RN_BTA                   hdr=0x000f ver=8 nfunc=39 n2=39 ptrs=['0x812c8', '0x0', '0x4e520022', '0x5f49555f']
+ 16 0x10 RN_NetConnect            hdr=0x0010 ver=8 nfunc=3 n2=3 ptrs=['0x8034c', '0x0', '0x4e520033', '0x5f49555f']
+ 17 0x11 RN_Diag                  hdr=0x0011 ver=8 nfunc=4 n2=4 ptrs=['0x80be4', '0x0', '0x4e520012', '0x494d485f']
+ 18 0x12 RN_HMIManager            hdr=0x0012 ver=8 nfunc=0 n2=0 ptrs=['0x0', '0x7e444', '0x7e438', '0x0']
+ 19 0x13 RN_DTVMasterUnit         hdr=0x0013 ver=8 nfunc=2 n2=2 ptrs=['0x80c94', '0x0', '0x4e52001c', '0x5f49555f']
+ 20 0x14 RN_DAB                   hdr=0x0014 ver=8 nfunc=41 n2=41 ptrs=['0x803c0', '0x7ff20', '0x7e450', '0x7e474']
+ 21 0x15 RN_SIRIUS                hdr=0x0015 ver=8 nfunc=41 n2=39 ptrs=['0x802a8', '0x7e348', '0x7e36c', '0x7e354']
+ 22 0x16 RN_TinyModeManager       hdr=0x0016 ver=8 nfunc=7 n2=5 ptrs=['0x7ff2c', '0x7e9e4', '0x7ea2c', '0x7e9f0']
+ 23 0x17 RN_AudioModeManager      hdr=0x0017 ver=8 nfunc=23 n2=23 ptrs=['0x80810', '0x7ff20', '0x7ff20', '0x7e1e0']
+ 24 0x18 RN_UI_CDAudio            hdr=0x0018 ver=8 nfunc=7 n2=7 ptrs=['0x8057c', '0x0', '0x4e520019', '0x5f49555f']
+ 25 0x19 RN_UI_CDRom              hdr=0x0019 ver=8 nfunc=9 n2=9 ptrs=['0x805e4', '0x0', '0x4e52001a', '0x5f49555f']
+ 26 0x1a RN_UI_USB                hdr=0x001a ver=8 nfunc=9 n2=9 ptrs=['0x80654', '0x0', '0x4e520020', '0x5f49555f']
+ 27 0x1b RN_UI_Radio              hdr=0x001b ver=8 nfunc=15 n2=15 ptrs=['0x8086c', '0x7fda0', '0x7fdc4', '0x7fdac']
+ 28 0x1c RN_UI_Player             hdr=0x001c ver=8 nfunc=5 n2=4 ptrs=['0x804c4', '0x7e480', '0x7e4a4', '0x7e48c']
+ 29 0x1d RN_UI_Tuner              hdr=0x001d ver=8 nfunc=3 n2=2 ptrs=['0x80804', '0x7fcc8', '0x7fca4', '0x7fcb0']
+ 30 0x1e RN_DeviceManager         hdr=0x001e ver=8 nfunc=12 n2=10 ptrs=['0x808f4', '0x7e258', '0x7e27c', '0x7e264']
+ 31 0x1f  (empty -> 0x821f0)
+ 32 0x20 RN_UI_BTA                hdr=0x0020 ver=8 nfunc=7 n2=7 ptrs=['0x806c4', '0x7eaa4', '0x7eae0', '0x7eab0']
+ 33 0x21 RN_UI_iPod               hdr=0x0021 ver=8 nfunc=8 n2=8 ptrs=['0x81114', '0x0', '0x7ecd8', '0x7eb04']
+ 34 0x22 RN_UI_DVD                hdr=0x0022 ver=8 nfunc=9 n2=9 ptrs=['0x8073c', '0x0', '0x7f158', '0x7f008']
+ 35 0x23 RN_AUX                   hdr=0x0023 ver=8 nfunc=2 n2=2 ptrs=['0x8013c', '0x7e090', '0x7e0a8', '0x7e09c']
+ 36 0x24  (empty -> 0x821f0)
+ 37 0x25 RN_UI_DTV                hdr=0x0025 ver=8 nfunc=6 n2=6 ptrs=['0x81f3c', '0x7fde8', '0x7fe0c', '0x7fdf4']
+ 38 0x26 RN_GADTV                 hdr=0x0026 ver=8 nfunc=38 n2=36 ptrs=['0x801b0', '0x7e2f4', '0x7e300', '0x7e30c']
+ 39 0x27 RN_UI_AUX                hdr=0x0027 ver=8 nfunc=6 n2=6 ptrs=['0x80974', '0x7e2a0', '0x7e2c4', '0x7e2ac']
+ 40 0x28 RN_UI_Pandora            hdr=0x0028 ver=8 nfunc=8 n2=8 ptrs=['0x81a3c', '0x7fa88', '0x7fa64', '0x7fa70']
+ 41 0x29 RN_AudioFile             hdr=0x0029 ver=8 nfunc=43 n2=43 ptrs=['0x81408', '0x0', '0x7f32c', '0x7f20c']
+ 42 0x2a RN_CD                    hdr=0x002a ver=8 nfunc=34 n2=34 ptrs=['0x81508', '0x7f3b0', '0x7f3a4', '0x0']
+ 43 0x2b RN_DiskDevice            hdr=0x002b ver=8 nfunc=2 n2=2 ptrs=['0x815dc', '0x0', '0x7f4dc', '0x7f3bc']
+ 44 0x2c RN_Tagging               hdr=0x002c ver=8 nfunc=12 n2=12 ptrs=['0x81894', '0x0', '0x4e52002d', '0x4253555f']
+ 45 0x2d RN_USBDevice             hdr=0x002d ver=8 nfunc=3 n2=3 ptrs=['0x807ac', '0x0', '0x7f998', '0x7f890']
+ 46 0x2e RN_VideoFile             hdr=0x002e ver=8 nfunc=34 n2=31 ptrs=['0x81968', '0x7fa04', '0x7fa34', '0x7fa10']
+ 47 0x2f RN_DVD                   hdr=0x002f ver=8 nfunc=33 n2=33 ptrs=['0x81638', '0x0', '0x7f674', '0x7f548']
+ 48 0x30 RN_Pandora               hdr=0x0030 ver=8 nfunc=53 n2=51 ptrs=['0x81710', '0x7f7c4', '0x7f7ac', '0x7f7b8']
+
+Routing tables (site -> notify code -> subscriber parts)
+site 0: 80 entries
+   RN_Radio[0x00].f0 (code 0x00000001, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_Radio[0x00].f1 (code 0x00010001, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_Radio[0x00].f54 (code 0x00360001, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_Radio[0x00].f2 (code 0x00020001, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f3 (code 0x00030001, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f66 (code 0x00420001, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f4 (code 0x00040000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f10 (code 0x000a0000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f12 (code 0x000c0000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f14 (code 0x000e0000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f15 (code 0x000f0000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f49 (code 0x00310001, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_Radio[0x00].f36 (code 0x00240001, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f37 (code 0x00250000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f38 (code 0x00260001, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f63 (code 0x003f0000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f56 (code 0x00380000, b=23) -> RN_AudioModeManager
+   RN_Radio[0x00].f57 (code 0x00390000, b=23) -> RN_AudioModeManager
+   RN_Radio[0x00].f72 (code 0x00480000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f74 (code 0x004a0000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f59 (code 0x003b0000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f60 (code 0x003c0000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f81 (code 0x00510000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f83 (code 0x00530000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f53 (code 0x00350000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f97 (code 0x00610000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f99 (code 0x00630000, b=29) -> RN_UI_Tuner
+   RN_Radio[0x00].f100 (code 0x00640000, b=29) -> RN_UI_Tuner
+   RN_AUX[0x23].f0 (code 0x23000000, b=128) -> RN_Diag, RN_UI_AV
+   RN_GADTV[0x26].f0 (code 0x26000000, b=141) -> RN_Diag, RN_UI_AV, RN_UI_Tuner
+   RN_GADTV[0x26].f1 (code 0x26010001, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_GADTV[0x26].f2 (code 0x26020000, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_GADTV[0x26].f3 (code 0x26030000, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_GADTV[0x26].f4 (code 0x26040000, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_GADTV[0x26].f5 (code 0x26050000, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_GADTV[0x26].f7 (code 0x26070000, b=141) -> RN_Diag, RN_UI_AV, RN_UI_Tuner
+   RN_GADTV[0x26].f27 (code 0x261b0000, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_GADTV[0x26].f29 (code 0x261d0000, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_GADTV[0x26].f32 (code 0x26200001, b=17) -> RN_Diag
+   RN_GADTV[0x26].f33 (code 0x26210001, b=17) -> RN_Diag
+   RN_GADTV[0x26].f37 (code 0x26250000, b=129) -> RN_Diag, RN_UI_Tuner
+   RN_SIRIUS[0x15].f0 (code 0x15000000, b=29) -> RN_UI_Tuner
+   RN_SIRIUS[0x15].f1 (code 0x15010000, b=29) -> RN_UI_Tuner
+   RN_SIRIUS[0x15].f2 (code 0x15020000, b=29) -> RN_UI_Tuner
+   RN_SIRIUS[0x15].f3 (code 0x15030000, b=29) -> RN_UI_Tuner
+   RN_SIRIUS[0x15].f4 (code 0x15040000, b=29) -> RN_UI_Tuner
+   RN_SIRIUS[0x15].f5 (code 0x15050000, b=29) -> RN_UI_Tuner
+   RN_SIRIUS[0x15].f6 (code 0x15060000, b=29) -> RN_UI_Tuner
+   RN_SIRIUS[0x15].f14 (code 0x150e0000, b=29) -> RN_UI_Tuner
+   RN_SIRIUS[0x15].f28 (code 0x151c0000, b=29) -> RN_UI_Tuner
+   RN_SIRIUS[0x15].f37 (code 0x15250000, b=29) -> RN_UI_Tuner
+   RN_SIRIUS[0x15].f39 (code 0x15270000, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f0 (code 0x14000003, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f1 (code 0x14010001, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f2 (code 0x14020001, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f3 (code 0x14030002, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f4 (code 0x14040002, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f5 (code 0x14050002, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f6 (code 0x14060001, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f7 (code 0x14070001, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f30 (code 0x141e0001, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f40 (code 0x14280001, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f36 (code 0x14240001, b=29) -> RN_UI_Tuner
+   RN_DAB[0x14].f37 (code 0x14250001, b=29) -> RN_UI_Tuner
+   RN_OutputManager[0x04].f22 (code 0x04160001, b=128) -> RN_Diag, RN_UI_AV
+   RN_OutputManager[0x04].f23 (code 0x04170000, b=12) -> RN_UI_AV
+   RN_OutputManager[0x04].f24 (code 0x04180000, b=12) -> RN_UI_AV
+   RN_OutputManager[0x04].f32 (code 0x04200000, b=12) -> RN_UI_AV
+   RN_OutputManager[0x04].f34 (code 0x04220000, b=23) -> RN_AudioModeManager
+   RN_OutputManager[0x04].f35 (code 0x04230000, b=23) -> RN_AudioModeManager
+   RN_OutputManager[0x04].f39 (code 0x04270001, b=23) -> RN_AudioModeManager
+   RN_OutputManager[0x04].f37 (code 0x04250000, b=8) -> RN_AVPlayer
+   RN_TinyModeManager[0x16].f0 (code 0x16000002, b=131) -> RN_Diag, RN_UI_AV, RN_UI_Player, RN_UI_Tuner
+   RN_TinyModeManager[0x16].f5 (code 0x16050001, b=133) -> RN_AudioModeManager, RN_UI_AV
+   RN_TinyModeManager[0x16].f6 (code 0x16060001, b=133) -> RN_AudioModeManager, RN_UI_AV
+   RN_EXT[0x35].f0 (code 0x35000000, b=50) -> RN_UI_EXT
+   RN_EXT[0x35].f2 (code 0x35020000, b=50) -> RN_UI_EXT
+   RN_EXT[0x35].f4 (code 0x35040000, b=50) -> RN_UI_EXT
+   RN_ExtHDMI[0x43].f1 (code 0x43010000, b=12) -> RN_UI_AV
+   RN_ExtHDMI[0x43].f3 (code 0x43030000, b=12) -> RN_UI_AV
+site 1: 28 entries
+   RN_UI_AV[0x0c].f1 (code 0x0c010000, b=132) -> RN_UI_Player, RN_UI_Tuner
+   RN_UI_AV[0x0c].f3 (code 0x0c030000, b=142) -> RN_AudioModeManager, RN_LPALinkManager, RN_UI_Player
+   RN_UI_AV[0x0c].f4 (code 0x0c040000, b=28) -> RN_UI_Player
+   RN_AudioModeManager[0x17].f5 (code 0x17050001, b=4) -> RN_OutputManager
+   RN_AudioModeManager[0x17].f6 (code 0x17060000, b=144) -> RN_Diag, RN_HMIManager, RN_NetConnect, RN_UI_AV, RN_UI_CarPlay, RN_UI_CarPlayAlart, RN_UI_MirrorLink, RN_UI_MirrorLinkInfo, RN_UI_Player
+   RN_AudioModeManager[0x17].f12 (code 0x170c0000, b=130) -> RN_Diag, RN_HMIManager, RN_UI_AV, RN_UI_Player
+   RN_AudioModeManager[0x17].f7 (code 0x17070000, b=12) -> RN_UI_AV
+   RN_AudioModeManager[0x17].f10 (code 0x170a0000, b=145) -> RN_NetConnect, RN_UI_AV, RN_UI_CarPlay, RN_UI_CarPlayAlart, RN_UI_MirrorLink, RN_UI_MirrorLinkInfo, RN_UI_Player
+   RN_AudioModeManager[0x17].f22 (code 0x17160000, b=0) -> RN_Radio
+   RN_AudioModeManager[0x17].f13 (code 0x170d0000, b=12) -> RN_UI_AV
+   RN_AudioModeManager[0x17].f14 (code 0x170e0000, b=12) -> RN_UI_AV
+   RN_AudioModeManager[0x17].f18 (code 0x17120000, b=17) -> RN_Diag
+   RN_AudioModeManager[0x17].f20 (code 0x17140000, b=17) -> RN_Diag
+   RN_DeviceManager[0x1e].f3 (code 0x1e030000, b=28) -> RN_UI_Player
+   RN_DeviceManager[0x1e].f5 (code 0x1e050000, b=28) -> RN_UI_Player
+   RN_DeviceManager[0x1e].f7 (code 0x1e070000, b=28) -> RN_UI_Player
+   RN_DeviceManager[0x1e].f9 (code 0x1e090000, b=28) -> RN_UI_Player
+   RN_DeviceManager[0x1e].f11 (code 0x1e0b0000, b=28) -> RN_UI_Player
+   RN_UI_AUX[0x27].f1 (code 0x27010000, b=23) -> RN_AudioModeManager
+   RN_UI_AUX[0x27].f3 (code 0x27030000, b=23) -> RN_AudioModeManager
+   RN_UI_AUX[0x27].f5 (code 0x27050000, b=23) -> RN_AudioModeManager
+   RN_UI_EXT[0x32].f1 (code 0x32010000, b=23) -> RN_AudioModeManager
+   RN_UI_EXT[0x32].f3 (code 0x32030000, b=23) -> RN_AudioModeManager
+   RN_UI_EXT[0x32].f5 (code 0x32050000, b=23) -> RN_AudioModeManager
+   RN_ExtDisp[0x34].f0 (code 0x34000000, b=54) -> RN_GADISP
+   RN_ExtDisp[0x34].f1 (code 0x34010000, b=54) -> RN_GADISP
+   RN_ExtDisp[0x34].f2 (code 0x34020000, b=54) -> RN_GADISP
+   RN_ExtDisp[0x34].f3 (code 0x34030000, b=54) -> RN_GADISP
+site 2: 8 entries
+   RN_NetConnect[0x10].f2 (code 0x10020000, b=8) -> RN_AVPlayer
+   RN_UI_AppMode[0x33].f1 (code 0x33010000, b=23) -> RN_AudioModeManager
+   RN_UI_AppMode[0x33].f3 (code 0x33030000, b=23) -> RN_AudioModeManager
+   RN_UI_AppMode[0x33].f5 (code 0x33050000, b=23) -> RN_AudioModeManager
+   RN_UI_AppMode[0x33].f6 (code 0x33060000, b=133) -> RN_AudioModeManager, RN_UI_AV
+   RN_LPALinkManager[0x40].f2 (code 0x40020000, b=48) -> RN_Pandora
+   RN_ExtDispAppMode[0x44].f0 (code 0x44000000, b=54) -> RN_GADISP
+   RN_ExtDispAppMode[0x44].f2 (code 0x44020000, b=54) -> RN_GADISP
+site 3: 3 entries
+   RN_Diag[0x11].f0 (code 0x11000000, b=38) -> RN_GADTV
+   RN_Diag[0x11].f1 (code 0x11010000, b=38) -> RN_GADTV
+   RN_Diag[0x11].f3 (code 0x11030000, b=0) -> RN_Radio
+site 4: 1 entries
+   RN_DTVMasterUnit[0x13].f0 (code 0x13000000, b=38) -> RN_GADTV
+site 5: 122 entries
+   RN_UI_Player[0x1c].f2 (code 0x1c020000, b=12) -> RN_UI_AV
+   RN_AVPlayer[0x08].f1 (code 0x08010000, b=28) -> RN_UI_Player
+   RN_SDAudio[0x09].f66 (code 0x09420000, b=28) -> RN_UI_Player
+   RN_SDAudio[0x09].f68 (code 0x09440000, b=28) -> RN_UI_Player
+   RN_SDAudio[0x09].f69 (code 0x09450000, b=28) -> RN_UI_Player
+   RN_SDAudio[0x09].f40 (code 0x09280000, b=28) -> RN_UI_Player
+   RN_SDAudio[0x09].f42 (code 0x092a0000, b=28) -> RN_UI_Player
+   RN_SDAudio[0x09].f44 (code 0x092c0000, b=28) -> RN_UI_Player
+   RN_SDAudio[0x09].f46 (code 0x092e0000, b=28) -> RN_UI_Player
+   RN_SDAudio[0x09].f48 (code 0x09300000, b=28) -> RN_UI_Player
+   RN_CDDB[0x0a].f1 (code 0x0a010000, b=28) -> RN_UI_Player
+   RN_CDDB[0x0a].f3 (code 0x0a030000, b=28) -> RN_UI_Player
+   RN_CDDB[0x0a].f5 (code 0x0a050000, b=28) -> RN_UI_Player
+   RN_CDDB[0x0a].f7 (code 0x0a070000, b=28) -> RN_UI_Player
+   RN_CDDB[0x0a].f8 (code 0x0a080000, b=28) -> RN_UI_Player
+   RN_CDDB[0x0a].f17 (code 0x0a110000, b=17) -> RN_Diag
+   RN_CDDB[0x0a].f21 (code 0x0a150000, b=28) -> RN_UI_Player
+   RN_CDDB[0x0a].f23 (code 0x0a170000, b=16) -> RN_NetConnect
+   RN_CDDB[0x0a].f24 (code 0x0a180000, b=28) -> RN_UI_Player
+   RN_CDDB[0x0a].f26 (code 0x0a1a0000, b=28) -> RN_UI_Player
+   RN_UI_CDAudio[0x18].f1 (code 0x18010000, b=23) -> RN_AudioModeManager
+   RN_UI_CDAudio[0x18].f3 (code 0x18030000, b=23) -> RN_AudioModeManager
+   RN_UI_CDAudio[0x18].f5 (code 0x18050001, b=23) -> RN_AudioModeManager
+   RN_UI_CDRom[0x19].f1 (code 0x19010000, b=23) -> RN_AudioModeManager
+   RN_UI_CDRom[0x19].f3 (code 0x19030000, b=23) -> RN_AudioModeManager
+   RN_UI_CDRom[0x19].f5 (code 0x19050001, b=23) -> RN_AudioModeManager
+   RN_UI_USB[0x1a].f1 (code 0x1a010000, b=23) -> RN_AudioModeManager
+   RN_UI_USB[0x1a].f3 (code 0x1a030000, b=23) -> RN_AudioModeManager
+   RN_UI_USB[0x1a].f5 (code 0x1a050001, b=23) -> RN_AudioModeManager
+   RN_UI_BTA[0x20].f1 (code 0x20010000, b=23) -> RN_AudioModeManager
+   RN_UI_BTA[0x20].f3 (code 0x20030000, b=23) -> RN_AudioModeManager
+   RN_UI_BTA[0x20].f5 (code 0x20050000, b=23) -> RN_AudioModeManager
+   RN_UI_iPod[0x21].f1 (code 0x21010000, b=23) -> RN_AudioModeManager
+   RN_UI_iPod[0x21].f3 (code 0x21030000, b=23) -> RN_AudioModeManager
+   RN_UI_iPod[0x21].f5 (code 0x21050001, b=23) -> RN_AudioModeManager
+   RN_iPod[0x0e].f0 (code 0x0e000006, b=28) -> RN_UI_Player
+   RN_iPod[0x0e].f2 (code 0x0e020004, b=28) -> RN_UI_Player
+   RN_iPod[0x0e].f45 (code 0x0e2d0000, b=28) -> RN_UI_Player
+   RN_iPod[0x0e].f46 (code 0x0e2e0000, b=28) -> RN_UI_Player
+   RN_iPod[0x0e].f30 (code 0x0e1e0000, b=28) -> RN_UI_Player
+   RN_iPod[0x0e].f32 (code 0x0e200000, b=28) -> RN_UI_Player
+   RN_iPod[0x0e].f49 (code 0x0e310000, b=28) -> RN_UI_Player
+   RN_iPod[0x0e].f52 (code 0x0e340001, b=143) -> RN_LPALinkManager, RN_UI_AV, RN_UI_Player
+   RN_iPod[0x0e].f54 (code 0x0e360000, b=143) -> RN_LPALinkManager, RN_UI_AV, RN_UI_Player
+   RN_iPod[0x0e].f56 (code 0x0e380000, b=137) -> RN_LPALinkManager, RN_UI_Player
+   RN_BTA[0x0f].f0 (code 0x0f000002, b=28) -> RN_UI_Player
+   RN_BTA[0x0f].f2 (code 0x0f020000, b=28) -> RN_UI_Player
+   RN_BTA[0x0f].f28 (code 0x0f1c0000, b=28) -> RN_UI_Player
+   RN_BTA[0x0f].f29 (code 0x0f1d0000, b=28) -> RN_UI_Player
+   RN_BTA[0x0f].f22 (code 0x0f160000, b=28) -> RN_UI_Player
+   RN_BTA[0x0f].f27 (code 0x0f1b0000, b=28) -> RN_UI_Player
+   RN_BTA[0x0f].f31 (code 0x0f1f0000, b=28) -> RN_UI_Player
+   RN_BTA[0x0f].f38 (code 0x0f260000, b=28) -> RN_UI_Player
+   RN_UI_DVD[0x22].f1 (code 0x22010000, b=23) -> RN_AudioModeManager
+   RN_UI_DVD[0x22].f3 (code 0x22030000, b=23) -> RN_AudioModeManager
+   RN_UI_DVD[0x22].f5 (code 0x22050001, b=23) -> RN_AudioModeManager
+   RN_AudioFile[0x29].f0 (code 0x29000002, b=28) -> RN_UI_Player
+   RN_AudioFile[0x29].f4 (code 0x29040000, b=28) -> RN_UI_Player
+   RN_AudioFile[0x29].f6 (code 0x29060000, b=28) -> RN_UI_Player
+   RN_AudioFile[0x29].f18 (code 0x29120000, b=28) -> RN_UI_Player
+   RN_CD[0x2a].f0 (code 0x2a000000, b=135) -> RN_Diag, RN_UI_Player
+   RN_CD[0x2a].f3 (code 0x2a030000, b=28) -> RN_UI_Player
+   RN_CD[0x2a].f5 (code 0x2a050000, b=28) -> RN_UI_Player
+   RN_CD[0x2a].f15 (code 0x2a0f0000, b=28) -> RN_UI_Player
+   RN_CD[0x2a].f22 (code 0x2a160000, b=28) -> RN_UI_Player
+   RN_CD[0x2a].f33 (code 0x2a210000, b=28) -> RN_UI_Player
+   RN_DiskDevice[0x2b].f0 (code 0x2b000000, b=135) -> RN_Diag, RN_UI_Player
+   RN_DVD[0x2f].f0 (code 0x2f000001, b=28) -> RN_UI_Player
+   RN_DVD[0x2f].f2 (code 0x2f020000, b=28) -> RN_UI_Player
+   RN_DVD[0x2f].f5 (code 0x2f050000, b=28) -> RN_UI_Player
+   RN_DVD[0x2f].f7 (code 0x2f070000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f0 (code 0x30000005, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f3 (code 0x30030000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f5 (code 0x30050000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f19 (code 0x30130001, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f21 (code 0x30150000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f23 (code 0x30170000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f25 (code 0x30190001, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f27 (code 0x301b0000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f41 (code 0x30290000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f44 (code 0x302c0000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f49 (code 0x30310000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f50 (code 0x30320000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f51 (code 0x30330000, b=28) -> RN_UI_Player
+   RN_Pandora[0x30].f52 (code 0x30340000, b=28) -> RN_UI_Player
+   RN_SDDevice[0x31].f0 (code 0x31000000, b=28) -> RN_UI_Player
+   RN_SDDevice[0x31].f3 (code 0x31030000, b=28) -> RN_UI_Player
+   RN_Tagging[0x2c].f3 (code 0x2c030000, b=29) -> RN_UI_Tuner
+   RN_Tagging[0x2c].f7 (code 0x2c070000, b=29) -> RN_UI_Tuner
+   RN_Tagging[0x2c].f9 (code 0x2c090000, b=28) -> RN_UI_Player
+   RN_USBDevice[0x2d].f0 (code 0x2d000002, b=28) -> RN_UI_Player
+   RN_VideoFile[0x2e].f0 (code 0x2e000002, b=28) -> RN_UI_Player
+   RN_VideoFile[0x2e].f4 (code 0x2e040000, b=28) -> RN_UI_Player
+   RN_VideoFile[0x2e].f6 (code 0x2e060000, b=28) -> RN_UI_Player
+   RN_VideoFile[0x2e].f20 (code 0x2e140000, b=28) -> RN_UI_Player
+   RN_UI_Pandora[0x28].f1 (code 0x28010000, b=23) -> RN_AudioModeManager
+   RN_UI_Pandora[0x28].f3 (code 0x28030000, b=23) -> RN_AudioModeManager
+   RN_UI_Pandora[0x28].f5 (code 0x28050000, b=23) -> RN_AudioModeManager
+   RN_UI_Pandora[0x28].f7 (code 0x28070000, b=133) -> RN_AudioModeManager, RN_UI_AV
+   RN_ExtDisp_AudioFile[0x37].f0 (code 0x37000003, b=54) -> RN_GADISP
+   RN_ExtDisp_AudioFile[0x37].f3 (code 0x37030001, b=54) -> RN_GADISP
+   RN_ExtDisp_AudioFile[0x37].f5 (code 0x37050001, b=54) -> RN_GADISP
+   RN_ExtDisp_VideoFile[0x38].f0 (code 0x38000002, b=54) -> RN_GADISP
+   RN_ExtDisp_VideoFile[0x38].f3 (code 0x38030001, b=54) -> RN_GADISP
+   RN_ExtDisp_VideoFile[0x38].f5 (code 0x38050001, b=54) -> RN_GADISP
+   RN_ExtDisp_BTA[0x39].f0 (code 0x39000002, b=54) -> RN_GADISP
+   RN_ExtDisp_BTA[0x39].f2 (code 0x39020002, b=54) -> RN_GADISP
+   RN_ExtDisp_BTA[0x39].f5 (code 0x39050002, b=54) -> RN_GADISP
+   RN_ExtDisp_CD[0x3a].f0 (code 0x3a000001, b=54) -> RN_GADISP
+   RN_ExtDisp_CD[0x3a].f2 (code 0x3a020000, b=54) -> RN_GADISP
+   RN_ExtDisp_CD[0x3a].f5 (code 0x3a050001, b=54) -> RN_GADISP
+   RN_ExtDisp_DiskDevice[0x3b].f0 (code 0x3b000000, b=54) -> RN_GADISP
+   RN_ExtDisp_DVD[0x3c].f0 (code 0x3c000002, b=54) -> RN_GADISP
+   RN_ExtDisp_DVD[0x3c].f2 (code 0x3c020001, b=54) -> RN_GADISP
+   RN_ExtDisp_DVD[0x3c].f5 (code 0x3c050001, b=54) -> RN_GADISP
+   RN_ExtDisp_DVD[0x3c].f7 (code 0x3c070001, b=54) -> RN_GADISP
+   RN_ExtDisp_iPod[0x3d].f0 (code 0x3d000002, b=54) -> RN_GADISP
+   RN_ExtDisp_iPod[0x3d].f2 (code 0x3d020002, b=54) -> RN_GADISP
+   RN_ExtDisp_iPod[0x3d].f5 (code 0x3d050003, b=54) -> RN_GADISP
+   RN_ExtDisp_Pandora[0x3e].f0 (code 0x3e000003, b=54) -> RN_GADISP
+   RN_ExtDisp_Pandora[0x3e].f3 (code 0x3e030001, b=54) -> RN_GADISP
+   RN_ExtDisp_USBDevice[0x3f].f0 (code 0x3f000000, b=54) -> RN_GADISP
+site 6: 15 entries
+   RN_UI_Tuner[0x1d].f2 (code 0x1d020000, b=12) -> RN_UI_AV
+   RN_AreaInfo[0x0d].f0 (code 0x0d000000, b=38) -> RN_GADTV
+   RN_AreaInfo[0x0d].f3 (code 0x0d030000, b=38) -> RN_GADTV
+   RN_AreaInfo[0x0d].f5 (code 0x0d050000, b=38) -> RN_GADTV
+   RN_UI_Radio[0x1b].f1 (code 0x1b010000, b=23) -> RN_AudioModeManager
+   RN_UI_Radio[0x1b].f3 (code 0x1b030000, b=23) -> RN_AudioModeManager
+   RN_UI_Radio[0x1b].f5 (code 0x1b050001, b=23) -> RN_AudioModeManager
+   RN_UI_Radio[0x1b].f6 (code 0x1b060000, b=23) -> RN_AudioModeManager
+   RN_UI_Radio[0x1b].f7 (code 0x1b070001, b=23) -> RN_AudioModeManager
+   RN_UI_Radio[0x1b].f9 (code 0x1b090000, b=23) -> RN_AudioModeManager
+   RN_UI_Radio[0x1b].f11 (code 0x1b0b0001, b=23) -> RN_AudioModeManager
+   RN_UI_Radio[0x1b].f13 (code 0x1b0d0000, b=54) -> RN_GADISP
+   RN_UI_DTV[0x25].f1 (code 0x25010000, b=23) -> RN_AudioModeManager
+   RN_UI_DTV[0x25].f3 (code 0x25030000, b=23) -> RN_AudioModeManager
+   RN_UI_DTV[0x25].f5 (code 0x25050000, b=23) -> RN_AudioModeManager
+site 7: 7 entries
+   RN_UI_MirrorLink[0x41].f1 (code 0x41010000, b=23) -> RN_AudioModeManager
+   RN_UI_MirrorLink[0x41].f3 (code 0x41030000, b=23) -> RN_AudioModeManager
+   RN_UI_MirrorLink[0x41].f5 (code 0x41050000, b=23) -> RN_AudioModeManager
+   RN_UI_MirrorLinkInfo[0x42].f1 (code 0x42010000, b=23) -> RN_AudioModeManager
+   RN_UI_MirrorLinkInfo[0x42].f3 (code 0x42030000, b=23) -> RN_AudioModeManager
+   RN_ExtDispMirrorLink[0x45].f0 (code 0x45000000, b=54) -> RN_GADISP
+   RN_ExtDispMirrorLink[0x45].f2 (code 0x45020000, b=54) -> RN_GADISP
+site 8: 6 entries
+   RN_UI_CarPlay[0x46].f1 (code 0x46010000, b=23) -> RN_AudioModeManager
+   RN_UI_CarPlay[0x46].f3 (code 0x46030000, b=23) -> RN_AudioModeManager
+   RN_UI_CarPlay[0x46].f5 (code 0x46050000, b=23) -> RN_AudioModeManager
+   RN_UI_CarPlayAlart[0x47].f1 (code 0x47010000, b=23) -> RN_AudioModeManager
+   RN_UI_CarPlayAlart[0x47].f3 (code 0x47030000, b=23) -> RN_AudioModeManager
+   RN_ExtDispCarPlay[0x48].f0 (code 0x48000000, b=54) -> RN_GADISP

@@ -1,0 +1,74 @@
+HMIManager.exe — every UI_Timer interval in the binary (2026-11-13)
+==================================================================
+Recovered by scanning .text for calls through the UI_Timer base ctor
+(IAT 0x00baa678 = UICommonLib.dll #168 = UI_Timer::UI_Timer(this, ms, flags)) and reading the
+r5 literal, including inline imm<<2 / imm<<8 scaling. The period lives ONLY in the ctor;
+UI_Timer::start() (vtable slot 1 = UICommonLib #1331 -> NStandardLib #1073 = NTimer::start)
+takes no argument. NTimer stores ms at +0x14. "in <Class>::vtN+off" = enclosing function,
+identified from the global RTTI vtable map (analysis/HMIManager-RTTI-classes.json).
+ms=None means the value is not a plain literal at the call site (computed/passed in).
+
+The backup-camera exit hold is the UIDisplay_SwitchStateRearDeleyHONDA line: 300 ms.
+Display-switch state ids: 0 Startup 1 CameraDraw 2 Idle 3 PowerControl 4 MuteOn 5 ChangeVideo
+6 Draw 7 DrawMuteOn 8 DrawPinPOn 9 MuteOff 10 Else 11 Setting 12 RearDeley 13 RearMuteOn
+14 RearMuteOff 15 FatalError.
+
+0x0003bc06 ms=   None  VOI_BeepTimer                                 in VOI_VolumeManagerHONDA_NA::vt18+0x166
+0x000e1854 ms=   1000  UI_SnapshotTimer                              in UI_SnapshotTimer::vt6+0x54
+0x000f9b8a ms=  60000  UIHMI_TimeUpdateTimer                         in UIHMI_TimeUpdateTimer::vt0+0x11e
+0x000fbb5e ms=  10000  UIHMI_ChangeLanguageTimer                     in UIHMI_ChangeLanguage::vt5+0x9e
+0x000fdbd4 ms= 600000  UIHMI_ImageManagerTimer                       in UIHMI_ImageRequestCallBack::vt1+0x100
+0x000feab4 ms=   2000  UIHMI_StoppedCarTimer                         in UIHMI_HFMDispDataRequest_Timer::vt0+0xd8
+0x000feb30 ms=   1000  UIHMI_WaitingBrakeSignalTimer                 in UIHMI_HFMDispDataRequest_Timer::vt0+0x154
+0x000fef9a ms=   None  UIHMI_CANTypeRequest_Timer                    in UIHMI_CommonDataManagerHONDA::vt9+0x146
+0x000fefee ms=   None  UIHMI_HFMDispDataRequest_Timer                in UIHMI_CommonDataManagerHONDA::vt9+0x19a
+0x000ff06a ms=   None  UIHMI_WaitingParkSignalTimer                  in UIHMI_CommonDataManagerHONDA::vt9+0x216
+0x001019ae ms=   None  ?                                             in UIHMI_SettingHONDA::vt1+0x36
+0x001019fe ms=   None  ?                                             in UIHMI_SettingHONDA::vt1+0x86
+0x00116044 ms=   3000  UISystem_VINInfo                              in UISystem_DeviceManager::vt28+0xc4
+0x00118462 ms=   1000  UISystem_PowerStatusTimer                     in UISystem_PowerStatusManager::vt3+0x2a
+0x00118a06 ms=   5000  UISystem_Timer                                in UISystem_Timer::vt0+0xae
+0x0011b6da ms=      4  UISystem_AntiTheftTimer                       in UISystem_WaitRestartTimer::vt6+0x5e
+0x0015dc34 ms=   None  UIHMI_RestartTimer                            in UIHMI_ChangeLanguageHONDA::vt3+0x38
+0x0015dc82 ms=   None  UIHMI_CreateTelopTimer                        in UIHMI_ChangeLanguageHONDA::vt3+0x86
+0x0015e660 ms=   None  UIHMI_CAN_Timer                               in UIHMI_TimeManagerHONDA::vt10+0x34
+0x0015e6b2 ms=   None  ?                                             in UIHMI_TimeManagerHONDA::vt10+0x86
+0x0015e700 ms=  60000  ?                                             in UIHMI_TimeManagerHONDA::vt10+0xd4
+0x0015e74e ms=  10000  UIHMI_SendTime_Timer                          in UIHMI_TimeManagerHONDA::vt10+0x122
+0x0016511a ms=   None  UIDisplay_ResSwitchTimer                      in UIDisplay_SwitchHONDA::vt32+0x36
+0x00165168 ms=   None  UIDisplay_GuardDetectionInfoTimer             in UIDisplay_SwitchHONDA::vt32+0x84
+0x0016807a ms=    500  UIDisplay_SettingWriteTimer                   in UIDisplay_AdjustHONDA::vt20+0x36
+0x0016a498 ms=    500  UICamera_TouchPanel                           in CANMsg_Forwarder::vt0+0x50
+0x0016b732 ms=   1000  UICamera_VehicleAssistInfoTimer               in UICamera_VehicleAssistHONDA::vt13+0xa6
+0x0016b7d6 ms=   1000  UICamera_ObstacleDetectionInfoTimer           in UICamera_VehicleAssistInfoTimer::vt7+0x32
+0x0016b890 ms=    300  UICamera_ObstacleSensorSWTimer                in UICamera_ObstacleDetectionInfoTimer::vt8+0x38
+0x00170cbe ms=      0  UICamera_ChangeUnitDisplayTimer               in UICamera_DetectorHONDA::vt78+0x4e
+0x00170d94 ms=    300  UICamera_UnitSWTimer                          in UICamera_ChangeUnitDisplayTimer::vt8+0x60
+0x00170e1a ms=   1000  UICamera_ViewAdjustTimer                      in UICamera_UnitSWTimer::vt6+0x2a
+0x0017239e ms=    100  UICamera_AngleSensorCheckTimer                in UICamera_GuideLineDrawer::vt43+0xd2
+0x001746cc ms=    300  UIDisplay_PinPMode                            in UIDisplay_PinPInfoFree::vt1+0x34
+0x00175bbe ms=    -56  ?                                             in UIDisplay_SwitchStateStartup::vt1+0x3e
+0x00175c0c ms=   None  ?                                             in UIDisplay_SwitchStateStartup::vt1+0x8c
+0x00175c5e ms=   None  ?                                             in UIDisplay_SwitchStateStartup::vt1+0xde
+0x00176776 ms=   None  UIDisplay_StateTimer                          in UIDisplay_SwitchStateCameraDraw::vt1+0x32
+0x00176a3c ms=    500  UIDisplay_StateTimer                          in UIDisplay_SwitchStatePowerControl::vt1+0x40
+0x001781d4 ms=   1500  UIDisplay_StateTimer                          in UIDisplay_SwitchStateDrawMuteOnHONDA::vt1+0x38
+0x00178a4a ms=    300  UIDisplay_StateTimer                          in UIDisplay_SwitchStateRearDeleyHONDA::vt1+0x32
+0x0017b60a ms=   1000  UIDisplay_Client                              in UIDisplay_MuteOffTimer::vt0+0x5a
+0x0017bed2 ms=  10000  UIDisplay_MuteOffTimer                        in UIDisplay_Switch::vt32+0x27a
+0x0017d6cc ms=   None  UIDisplay_AdjustStartupTimer                  in UIDisplay_SwitchHONDA::vt87+0x54
+0x0017d744 ms=   None  UIDisplay_AdjustSettingTimer                  in UIDisplay_AdjustStartupTimer::vt0+0x50
+0x0017e464 ms=    100  UIDisplay_AdjustReserveManager                in UIDisplay_AdjustHONDA::vt46+0x4c
+0x0018027c ms=    500  UICamera_StartupTimer                         in UICamera_DetectorHONDA::vt73+0x40
+0x00180302 ms=   1000  UICamera_ChangeViewTimer                      in UICamera_StartupTimer::vt6+0x26
+0x001809da ms=   None  UICamera_ShiftPosition                        in UICamera_Detector::vt50+0xbe
+0x00180d46 ms=   4000  UICamera_UnitCommDisruptionJudgement          in UICamera_ShiftPosition::vt0+0x52
+0x00180fd2 ms=      0  UICamera_TurnSWDelayTimer                     in UICamera_TurnSWJudgement::vt5+0x2e
+0x00185812 ms=      0  UICamera_AimingProgressStateTimer             in UICamera_AimingProgressStateIdle::vt1+0x2a
+0x00185cae ms=      0  UICamera_AimingProgressStateTimer             in UICamera_AimingProgressStatePreparing::vt1+0x2a
+0x00185eaa ms=      0  UICamera_AimingProgressStateTimer             in UICamera_AimingProgressStateShowDisplay::vt1+0x2a
+0x0018616e ms=      0  UICamera_AimingProgressStateTimer             in UICamera_AimingProgressStateProcessing::vt1+0x2a
+0x001862ee ms=      0  UICamera_AimingProgressStateTimer             in UICamera_AimingProgressStateWaitingResult::vt1+0x2a
+0x001864a6 ms=      0  UICamera_AimingProgressStateTimer             in UICamera_AimingProgressStateShowDisplayLET::vt1+0x2a
+0x0018694a ms=      0  UICamera_AimingProgressStateTimer             in UICamera_AimingProgressStateProcessingLET::vt1+0x2a
+0x00186b66 ms=      0  UICamera_AimingProgressStateTimer             in UICamera_AimingProgressStateHideDisplayLET::vt1+0x2a

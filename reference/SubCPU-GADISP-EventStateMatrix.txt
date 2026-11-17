@@ -1,0 +1,64 @@
+GADISP event x state table @0x171c8 (13 states x 4 bytes per event row). "." = ignore (0x39614)
+msgid = internal message ID from the sub-CPU RN handler (group 10), via id->event map FUN_000390a8
+event msgid  name               states 0..12
+0x00  -                         3962c 3962c 3962c 3962c 3962c 3962c 3962c 3962c 3962c 3962c 3962c 3962c 3962c
+0x01  -                         39620 39620 39620 39620 39620 39620 39620 39620 39620 39620 39620 39620 39620
+0x02  -                         3d5d0 . . . . . . . . . . . .
+0x03  -                         387bc 387bc 387bc 387bc 387bc 387bc 387bc 387bc 387bc 387bc 387bc 387bc 387bc
+0x04  -                         . 468a0 468a0 468a0 46ce4 46ce4 46ce4 46ce4 46ce4 46ce4 46ce4 46ce4 46ce4
+0x05  -                         . 46de0 46de0 46de0 46de0 46de0 46de0 46de0 46de0 46de0 46de0 46de0 46de0
+0x09  -                         39818 39818 39818 39818 39818 39818 39818 39818 39818 39818 39818 39818 39818
+0x0a  -                         . 46728 46728 46728 3ff84 efd3c f4a2c f4a2c f0574 112108 112108 48a30 .
+0x0b  -                         . 38bc8 38bc8 38bc8 38bc8 38bc8 38bc8 38bc8 38bc8 38bc8 38bc8 38bc8 38bc8
+0x0c  -                         . 48440 48440 . . . . . . . . . .
+0x0d  -                         3e618 3e618 3e618 3e618 3e618 3e618 3e618 3e618 3e618 3e618 3e618 3e618 3e618
+0x0e  0xf                       3b074 3b074 3b074 3b074 3b074 3b074 3b074 3b074 3b074 3b074 3b074 3b074 3b074
+0x0f  0x10                      3c8f4 3c8f4 3c8f4 3c8f4 3c8f4 3c8f4 3c8f4 3c8f4 3c8f4 3c8f4 3c8f4 3c8f4 3c8f4
+0x10  -                         38c18 38c18 38c18 38c18 38c18 38c18 38c18 38c18 38c18 38c18 38c18 38c18 38c18
+0x11  -                         . 3d048 3d048 3d048 3d048 3d048 3d048 3d048 3d048 3d048 3d048 3d048 3d048
+0x12  -                         f2efc f2efc f2efc f2efc f2efc f2efc f2efc f2efc f2efc f2efc f2efc f2efc f2efc
+0x13  0x13                      f210c f210c f210c f210c f210c f210c f210c f210c f210c f210c f210c f210c f210c
+0x14  0x14                      f24c0 f24c0 f24c0 f24c0 f24c0 f24c0 f24c0 f24c0 f24c0 f24c0 f24c0 f24c0 f24c0
+0x15  0x16   hub f0 source      3ba4c 3ba4c 3ba4c 3ba4c 3ba4c 3ba4c 3ba4c 3ba4c 3ba4c 3ba4c 3ba4c 3ba4c 3ba4c
+0x16  0x17   hub f1             3c8c0 3c8c0 3c8c0 3c8c0 3c8c0 3c8c0 3c8c0 3c8c0 3c8c0 3c8c0 3c8c0 3c8c0 3c8c0
+0x17  0x18   hub f2 list        402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4
+0x18  0x19   hub f3             . . . . 402a4 . . . . . . . .
+0x19  0x1a                      . . . . 402a4 . . . . . . . .
+0x1a  0x1b                      f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90
+0x1b  0x1c                      . . . . . . f4c90 . . . . . .
+0x1c  0x1d                      . . . . . . f4c90 . . . . . .
+0x1d  0x1e                      f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90
+0x1e  0x1f                      . . . . . . f4c90 . . . . . .
+0x1f  0x20                      . . . . . . f4c90 . . . . . .
+0x20  0x21   BTA f0             f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638
+0x21  0x22   BTA f2             f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638 f0638
+0x22  0x23   BTA f5 TEXT        . . . . . . . . f0638 . . . .
+0x23  0x24                      . . . . . . . . f0638 . . . .
+0x24  0x25                      402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4
+0x25  0x26                      . . . . 402a4 . . . . . . . .
+0x26  0x27                      402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4
+0x27  0x28                      402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4 402a4
+0x28  0x29                      . . . . 402a4 . . . . . . . .
+0x29  0x2a                      . . . . 402a4 . . . . . . . .
+0x2a  0x2b                      . . . . 402a4 . . . . . . . .
+0x2b  0x2c   iPod f0 status     f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90
+0x2c  0x2d   iPod f2            f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90
+0x2d  0x2e   iPod f5 TEXT       . . . . . . . f4c90 . . . . .
+0x2e  0x2f                      112270 112270 112270 112270 112270 112270 112270 112270 112270 112270 112270 112270 112270
+0x2f  0x30                      . . . . . . . . . 112270 112270 112270 .
+0x30  0x31                      f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90 f4c90
+0x31  0x32                      3daa0 3daa0 3daa0 3daa0 3daa0 3daa0 3daa0 3daa0 3daa0 3daa0 3daa0 3daa0 3daa0
+0x32  0x33                      3db60 3db60 3db60 3db60 3db60 3db60 3db60 3db60 3db60 3db60 3db60 3db60 3db60
+0x33  -                         efe20 efe20 efe20 efe20 efe20 efe20 efe20 efe20 efe20 efe20 efe20 efe20 efe20
+0x34  -                         3f21c 3f21c 3f21c 3f21c 3e630 3f21c 3e630 3e630 3e630 3e630 3e630 3f21c 3f21c
+0x35  -                         39ef0 39ef0 39ef0 39ef0 39ef0 39ef0 39ef0 39ef0 39ef0 39ef0 39ef0 39ef0 39ef0
+0x36  0x37                      48c90 48c90 48c90 48c90 48c90 48c90 48c90 48c90 48c90 48c90 48c90 48c90 48c90
+0x37  -                         2010100 7050403 110a0a07 11a1a12 10c01 8b8b8b8b 84878484 87858283 88898685 8a8a8b88 ff8b8b8b ffffffff ffff8b
+0x38  -                         87828481 8a888583 8c8b8689 4b0c4 4b0c4 4b0c4 4b0c4 4af74 4af74 4af74 4af74 4b680 4b298
+0x39  -                         4b0ec 4b298 4b298 4b298 4b284 4b298 4aff0 4aff0 4b298 4b298 4b1fc 4b1fc 4b1fc
+0x3a  -                         4b1fc 4b298 4b298 4b298 4b298 4b224 4b224 4b298 4b298 4b298 4b298 4b298 4b680
+0x3b  -                         4b298 4b298 4b298 4b284 ffff7c62 77618292 81932237 21090068 ff678491 830012ff 4ffff79 ff0085ff ff5aff
+0x3c  -                         ffffffff ffffffff ffff0000 ffffffff ffffffff ffffffff ffffffff 1200ffff 5a042221 3090231 3040312 177015a 9eb077c
+0x3d  -                         97f0978 9800979 26b096a 3120309 75a0304 6200eb 790061 9680067 97d097e 97b097a 12007c 3a0024 770054
+0x3e  -                         11300ad 00237 1e0ff38 410080 00000 1e002a0 4103c1 00320 10e0001 00001 10e0002 00001 780005
+0x3f  -                         00003 280006 00001 20001 80004 200010 800040 2000100 8000400 20001000 80004000 2321401 221f140b

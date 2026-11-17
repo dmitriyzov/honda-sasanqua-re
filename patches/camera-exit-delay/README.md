@@ -1,0 +1,71 @@
+# Patch: backup-camera exit delay
+
+**Problem.** Shifting D↔R while parking makes the screen flick in and out of camera mode.
+
+**Finding.** The hold after reverse ends is **300 ms**, a code constant built inline in
+`UIDisplay_SwitchStateRearDeleyHONDA::onEntry` (`HMIManager.exe` VA `0x178a18`):
+
+```
+0x178a40  e54b  mov   #75,r5
+0x178a48  4508  shll2 r5        ; 75 << 2 = 300 ms
+```
+
+**Patch.** Keep both instructions, re-scale the immediate: `mov #imm,r5 ; shll8 r5`
+→ `imm * 256 ms`. Two bytes. No code moves, no pool edits.
+
+```bash
+python3 -I camera_exitdelay_patch.py <SwUpdate.mef|HMIManager.exe> --verify
+python3 -I camera_exitdelay_patch.py <file> --ms 2048 --out <copy>
+python3 -I camera_exitdelay_patch.py <file> --restore --out <copy>   # back to 300 ms
+```
+
+It anchors on 96 bytes of `onEntry` rather than a file offset, so it works on both the
+standalone exe and the full package.
+
+## Building a package
+
+```bash
+python3 -I camera_exitdelay_patch.py SwUpdate.mef --ms 2048 --out w1.mef
+python3 -I ../../tools/mef/mef_drop_sections.py w1.mef w2.mef SYS_INF LDA_INF
+python3 -I ../../tools/mef/mef_repack.py        w2.mef w3.mef
+python3 -I ../../tools/mef/mef_sync_bintoc.py   w3.mef w4.mef
+python3 -I ../../tools/mef/mef_repack.py        w4.mef SwUpdate-cam2048.mef
+```
+
+Dropping `SYS_INF` and `LDA_INF` keeps the V850 sub-CPU and the updater itself out of the
+write entirely. See [../../docs/03-update-process.md](../../docs/03-update-process.md).
+
+Expected result — **139 bytes differ from stock, only two outside the 4 KiB header**:
+
+```
+0x0323ac40  4b -> 08    mov #75,r5  ->  mov #8,r5
+0x0323ac48  08 -> 18    shll2 r5    ->  shll8 r5      = 2048 ms
+```
+
+Full build record, including every header byte that changes:
+[BUILD-NOTES.txt](BUILD-NOTES.txt).
+
+## ⚠ Known issue: the stale timer
+
+**Do not go straight to 5–7 s.** `RearDeley`'s `onExit` is the bare `rts` at `0x11014`, so
+nothing cancels a running timer when the state is left, and `vt30` calls
+`changeState(14, force=1)`, which bypasses the same-state early-out.
+
+R → D → R inside the hold therefore leaves a pending exit that fires anyway and drops the
+camera **while still in reverse**. Invisible at 300 ms; routine at 5 s.
+
+The fix is a second patch — repoint vtable slot 2 (`.rdata` dword at `0x7397ac`) at a thunk
+that stops the timer. Designed, not yet built. See
+[../../docs/08-camera.md](../../docs/08-camera.md).
+
+## Test protocol
+
+Stationary, somewhere safe:
+
+1. **Hold R for ~10 s.** Does the picture stay live, or go black part-way? Answers whether
+   the sub-CPU cuts `CAMERA_VCC` on its own timer.
+2. **R → D.** Expect the hold, then a clean exit.
+3. **R → D → back to R within ~1 s, then stay in R.** If the camera drops a couple of
+   seconds later while still in reverse, the stale-timer bug is confirmed.
+
+Read [../../docs/11-safety-and-recovery.md](../../docs/11-safety-and-recovery.md) first.

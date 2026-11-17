@@ -1,0 +1,101 @@
+BACK_LT -> CAMERA_VCC trace on the sub-CPU (Syscon, V850)  -- IN PROGRESS
+================================================================================
+Started 2026-11-13 (session 3).  Goal: decide whether the sub-CPU drops CAMERA_VCC
+(8 V camera supply) as soon as BACK_LT (12 V reverse detect) goes away.  If it does,
+lengthening HMIManager's RearDeley hold yields a black screen, not more camera.
+Connector G pinout supplied by the owner:
+  BACK_LT     reverse detect in, 12 V
+  CAMERA_VCC  camera supply out, 8 V        <- the pin that matters
+  CAMERA_V / CAMERA_GND / RC_GND            video + grounds
+  CAMERA_BIT0 / CAMERA_BIT1  mode select out, 0-7 V  (normal / wide / top-down)
+  CAMERA_ADPT connection detect in (camera pulls it low when ready)
+NOTE: an earlier reading of UICamera_Utility::vt11 treated the view-mode field as a
+power field.  It is not - see "CORRECTION" below.
+
+1. MICON WIRE IDS FOR EVERY CAMERA MESSAGE  (from MiconMsgLib.dll ctors)
+-----------------------------------------------------------------------
+Each MiconMsg ctor stores the 2 id bytes at this+4 / this+5 (ord 904 = 0x31,0x27,
+which matches the 0x3127 case in HMIManager's dispatcher, so the mapping is solid).
+Extractor: GhidraScripts/python/ (see micids.py recipe in scratch; ~40 lines).
+  0x3124 RearCameraCtrlInfo            0x3125 RearCameraStatusInfo
+  0x3126 RearCameraCtrlChgInfo         0x3127 RearCameraCtrlStatusInfo
+  0x31a5 RequestRearCameraStatus       0x31a7 RequestRearCameraCtrlStatus
+  0x3a3a DGBoxCameraDispStatusInfo     0x3a80 RequestDGBoxCameraDispStatus
+  0x5301 CameraPowerViewModeInfo       0x5302 CameraConnectConfigChangeInfo
+  0x5303 CameraMVCStatusInfo           0x5304 CameraLWCSWOperationInfo
+  0x5353 CameraConnectInfo             0x5381 RequestCameraPowerViewMode
+  0x5383 RequestCameraMVCStatusInfo    0x53c1 CameraPowerViewModeCtrlInfo
+  0x6003 CheckRearCameraCtrlInfo       0x6807 LETDiagCameraDispStatusInfo
+  0x6888 LETDiagRequestCameraDispStatus 0x6889 LETDiagRequestCameraChangeDisp
+Directions actually used in this build:
+  HU -> sub-CPU : 0x53c1 (HMIManager + Diag), 0x5381, 0x31a7
+  sub-CPU -> HU : 0x5301, 0x3126, 0x3127
+  0x5353 CameraConnectInfo appears NOWHERE in the sub-CPU image and its ctor is not
+  imported by any HU module - the ADPT state is not carried by that message here.
+
+2. CORRECTION TO THE SESSION-2 READING OF UICamera_Utility::vt11
+---------------------------------------------------------------
+vt11 (0x0015682c) writes six fields of CameraPowerViewModeCtrlInfo (0x53c1).  Diag.exe
+has an independent call site (0x000dc3f4) that writes ONLY ordinal 9934, with values
+1 / 3 / 15.  Three real values + 0xF ("no request") = the three camera modes, i.e.
+ord 9934 is the CAMERA_BIT0/BIT1 mode select.  Which of the remaining five setters (if
+any) is CAMERA_VCC is NOT established.  So the session-2 claim "the HU never commands
+the camera off" is unproven: it rested on assuming one of those fields was the supply.
+What does still hold: at HMIManager's single call site no field is ever written 0, and
+MiconMsg_RearCameraCtrlInfo (0x3124) is imported by no module in the image, so the HU
+only READS rear-camera control state (0x3126/0x3127) - it does not command it.
+
+3. SUB-CPU TABLES LOCATED  (image analysis/MEF_sections/SYS_INF_subcpu.bin,
+   V850:LE:32, VA = file offset + 0x14d00, Ghidra program crv-bcan:/SYS_INF_subcpu.bin)
+--------------------------------------------------------------------------------------
+RX routing table  VA 0x18880 .. 0x18ab4, 141 records of 4 bytes:
+      { wire_id_hi, wire_id_lo, internal_index, task/group }
+  Base address is stored as a 32-bit word at VA 0x5ecf0.
+  Every 0x53xx message routes to group 0x11 => group 0x11 is the camera module:
+      idx 0x04 0x5380   idx 0x05 0x53c0   idx 0x06 0x5381   idx 0x07 0x53c1  <- HU's cmd
+      idx 0x12 0x5383   idx 0x13 0x53c5   idx 0x14 0x53c6   idx 0x15 0x53c7
+      idx 0x16 0x53c8   idx 0x17 0x5389   idx 0x18 0x538a   idx 0x19 0x53ca
+      idx 0x1b 0x530b   idx 0x22 0x6807
+  (29 groups total; 0x18 is the largest with 23 messages.)
+TX table  VA ~0x18400 .. 0x18880, 8-byte records:
+      { internal_msg_id, wire_id_hi, wire_id_lo, 0, builder_fn32 }
+  Relevant rows:
+      int 0x47 -> wire 0x5301 CameraPowerViewModeInfo     builder 0x05de78
+      int 0x48 -> wire 0x3127 RearCameraCtrlStatusInfo    builder 0x05de78
+      int 0x49 -> wire 0x5303 CameraMVCStatusInfo         builder 0x05de78
+  0x05de78 and 0x05ddf4 are the two GENERIC serializers (shared by most rows), so the
+  per-message payload is assembled by whoever POSTS the internal message, not here.
+
+4. GPIO ABSTRACTION LAYER LOCATED
+---------------------------------
+Port registers are the 0xFFFFF400 block: Pn data at 0xFFFFF400+n, PMn (direction,
+1 = input) at 0xFFFFF420+n, PFCn at 0xFFFFF440+n.  Accesses are `st.b/set1/clr1/tst1
+rX, -0xNNN[r0]` (addr = 0x10000 + disp).  2890 MMIO accesses overall; 257 on port data
+regs P2..P7.
+    FUN_ram_00088ca6  = setPin(logical_pin_id, value)   <- 94 of those writes
+      switch over pin id; value 0 = drive low, 1 = drive high, 2 = release to input
+      (hi-Z), 4 = toggle.  This is the pin map.
+    smaller writers: FUN_ram_0008bd28 (9), FUN_ram_0008c000 (8), FUN_ram_0008751c (2),
+                     FUN_ram_0008bff6 (2), FUN_ram_0008810a (1)
+
+5. WHERE THIS STOPPED, AND THE NEXT STEP
+----------------------------------------
+Blockers hit:
+  * Ghidra finds ZERO references to FUN_ram_00088ca6, so its callers (which carry the
+    logical pin ids) are in code auto-analysis never disassembled.  The note from
+    phase 3 already flagged this: callt-based prologues hide function starts, and
+    MakeFuncBefore.java is the workaround.
+  * Likewise no refs to the routing-table pointer at 0x5ecf0.
+  * The decompiler mangles callt prologues into `do { } while(true)`, so the switch in
+    FUN_ram_00088ca6 must be read from the jump table / disassembly, not the C output.
+Cleanest next step (cheap and decisive):
+  find the call sites that POST internal message 0x47 (-> wire 0x5301
+  CameraPowerViewModeInfo).  Its payload is the sub-CPU's own view of camera power +
+  view mode, so the buffer it serialises names the state variable that mirrors
+  CAMERA_VCC.  Then: who writes that variable, and is the writer driven by the
+  BACK_LT input bit?  The post helper is FUN_000d284c(task, group, msg_id, buf, ...,
+  len) (identified in phase 3), so this is a search for calls with msg_id == 0x47.
+  In parallel, recover pin ids by running MakeFuncBefore.java over the regions that
+  reference FUN_ram_00088ca6 and re-reading its switch table.
+FASTEST ANSWER OF ALL, though: put a meter on CAMERA_VCC and shift out of R.  Static
+analysis of unsymbolised V850 cannot beat that for cost.

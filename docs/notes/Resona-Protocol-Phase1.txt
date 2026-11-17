@@ -1,0 +1,136 @@
+Resona RPC protocol and the iMID (external display) path - Phase 1
+==================================================================
+Static analysis, 2026-11-11 (Claude). No firmware modified.
+Binaries: MEF_extracted/fs/Windows/{RNCommLib.dll, RNAppFramework.dll, CarPlay.exe, Player.exe}
+Sub-CPU image: analysis/MEF_sections/SYS_INF_subcpu.bin (SwUpdate.mef offset 0x4ad4800, size 0x16b300)
+Raw outputs: analysis/RNCommLib-Resona-Core-Decomp.txt, analysis/Resona-Parts-and-Routing.txt,
+             analysis/Player-ExtDisp-Notify-Stubs.txt, analysis/Player-ExtDisp-Struct-Serializers.txt
+Helper scripts: GhidraScripts/StringRefsDecomp.java, GhidraScripts/AddrRefsDecomp.java,
+                GhidraScripts/python/{pe,strs,exports,rnparts,routes}.py
+
+1. Summary
+----------
+Every source's iMID output is a Resona "notify" from the source's RN_ExtDisp_<source> part
+to RN_GADISP (part 0x36), which runs on site 0 = the sub-CPU ("Syscon"). This includes
+CarPlay's status-only RN_ExtDispCarPlay notify. GADISP presumably formats the B-CAN meter
+frames, which explains why no B-CAN text serializer is reachable on the WinCE side.
+
+  Player.exe (site 5)  RN_ExtDisp_iPod/BTA/AudioFile/CD/USBDevice notifies --\
+  CarPlay.exe (site 8) RN_ExtDispCarPlay f0 (3-byte status, "Apps")         ---> RN_GADISP (site 0, sub-CPU) -> B-CAN -> iMID
+  AV.exe? (site 1)     RN_ExtDisp f0..f3 (hub)                              --/
+
+CarPlay never sends track text: its only ExtDisp notify carries {connect_status, connect_type, status}.
+iPod, BTA and AudioFile each have a notify (function 5) whose payload holds 4-6 length-prefixed
+text blobs, almost certainly the track title/artist/album fields.
+
+2. Message format (RNCommLib.dll)
+---------------------------------
+Builder: ordinal 121 = FUN_41c5367c(code). Allocates a 0x200 buffer with a 7-byte header,
+then writes code bytes [7]=part, [8]=func, [9..10]=code low u16.
+Sender: ordinal 138 = FUN_41c52a78(msg, src_site, flags=2, ...).
+Receiver/dispatch: RNCommMgr::DoResonaFunc = FUN_41c54cc8.
+
+  off  size  field
+  0    1     source (site/part of sender)
+  1    1     destination (from routing entry)
+  2    1     0x24 '$' (version; checked by DoResonaFunc)
+  3    1     flags (stubs pass 2)
+  4    1     0
+  5    2     sequence number (LE, wraps at 0xffff)
+  7    1     part ID
+  8    1     function number
+  9    2     per-function tag (= low u16 of the code; matches the descriptor's first u16)
+  11   ...   payload, pushed in order with no padding
+
+Push primitives (RNCommLib ordinals; 132/122 and 133/123 share code):
+  130 u8 | 134 u16 | 132 u32 | 119 bool (1 byte, value==1) | 133 u32[n]
+  128 blob: [u8 type][u16 length LE][length bytes]   <- used for text fields
+
+Transport: messages for another WinCE site go through the named channel "RN_Communication<site>"
+(RNCommMgr::SendCmd). Site 0 has transport type 1 (all other sites type 2). Site 0 is the
+sub-CPU, reached via RNCommMgr::OnSubCpuCmdEvent / SUBCPU_SCIF (HSCIF serial).
+
+Delivery is by subscription. Each site has a routing list of {code, dest-count, dest-parts[]}.
+The sender delivers the message to every subscriber part, locally or via that part's site.
+
+3. Static tables (same in every component; CarPlay.exe addresses)
+-----------------------------------------------------------------
+RNPartsInfo struct @0x83df0 (passed to RNAppFramework ordinal 67 from WinMain FUN_0003acbc):
+  +0x00 value 9 (meaning unclear; CarPlay is site 8) +0x0c part->site u16[] @0x83d38
+  +0x10 part count 0x49                          +0x14 site transport type u32[] @0x83dcc
+  +0x1c routing ptrs per site @0x83d14          +0x20 site count 9
+Parts table @0x82240: index = part ID; record = {u16 id, char name[0x40], u16 ver=8,
+  u16 nfunc, u16 n2, ptr functable}. Function descriptor (12 bytes) =
+  {u16 tag, u8 func, u8 part, ptr handler (non-null only where hosted), u32 kind}
+  kind 2 = notify (sent by owner), kind 0 = request (handled by owner).
+The sub-CPU image has the same records with identical IDs and counts
+(e.g. RN_ExtDisp_iPod 0x3d/6 funcs, RN_GADISP 0x36/3, RN_ExtDispCarPlay 0x48/2).
+
+Sites:
+  0 (sub-CPU, type 1): Radio 0x00, OutputManager 0x04, DAB 0x14, SIRIUS 0x15, TinyModeManager 0x16,
+                       AUX 0x23, GADTV 0x26, EXT 0x35, GADISP 0x36, ExtHDMI 0x43
+  1: UI_AV 0x0c, AudioModeManager 0x17, DeviceManager 0x1e, UI_AUX 0x27, UI_EXT 0x32, ExtDisp 0x34
+  2: NetConnect, UI_AppMode, LPALinkManager, ExtDispAppMode 0x44
+  3: Diag    4: HMIManager, DTVMasterUnit    6: AreaInfo, UI_Radio, UI_Tuner, UI_DTV
+  5 (Player.exe): all media parts plus ExtDisp_AudioFile 0x37, _VideoFile 0x38, _BTA 0x39,
+                  _CD 0x3a, _DiskDevice 0x3b, _DVD 0x3c, _iPod 0x3d, _Pandora 0x3e, _USBDevice 0x3f
+  7 (MirrorLink.exe): UI_MirrorLink 0x41, UI_MirrorLinkInfo 0x42, ExtDispMirrorLink 0x45
+  8 (CarPlay.exe): UI_CarPlay 0x46, UI_CarPlayAlart 0x47, ExtDispCarPlay 0x48
+
+ExtDisp notifies routed to RN_GADISP (full list in Resona-Parts-and-Routing.txt):
+  ExtDisp 0x34 f0-f3; ExtDispAppMode 0x44 f0,f2; ExtDisp_AudioFile 0x37 f0,f3,f5;
+  _VideoFile 0x38 f0,f3,f5; _BTA 0x39 f0,f2,f5; _CD 0x3a f0,f2,f5; _DiskDevice 0x3b f0;
+  _DVD 0x3c f0,f2,f5,f7; _iPod 0x3d f0,f2,f5; _Pandora 0x3e f0,f3; _USBDevice 0x3f f0;
+  ExtDispMirrorLink 0x45 f0,f2; ExtDispCarPlay 0x48 f0.
+Functions not listed (for example iPod f1, f3, f4) are requests from GADISP into the owner.
+
+4. Payload layouts (Player.exe notify stubs)
+--------------------------------------------
+Field meanings are NOT yet labelled (Phase 2). "blob" = [u8 type][u16 len][bytes].
+
+RN_ExtDispCarPlay f0 (CarPlay FUN_0003e330, called by DiPOAppController::requestRN_ExtDisp FUN_00027c64):
+  u8 connect_status, u8 connect_type, u8 status
+  APPS -> {1, 2, 0x10}; CONNECT -> {1, 2, 0x01}; others -> {0xd0, 2, 0}
+
+RN_ExtDisp_iPod (0x3d):
+  f0 FUN_002cb9e0: u8, u8, bool, S_iPodA, S_iPodB
+  f2 FUN_002cba80: u8, u8, bool, S_iPodA
+  f5 FUN_002cbb14: S_iPodTrack                         <- text-bearing
+  S_iPodA FUN_002cb7a0: u8, bool, u32, blob, u32 x8, u8 x4
+  S_iPodB FUN_002cb864: u8, u8, u32, u16, T, u8 x5, bool, u32, u8, bool
+  S_iPodTrack FUN_002cb924: u32, u32, blob x5, u32 x6, T, bool, blob   (6 blobs)
+  T FUN_002cd370: u16, u8, u8 (time/date-like)
+
+RN_ExtDisp_BTA (0x39):
+  f0 FUN_002ca944: S_BTA_A, S_BTA_B      f2 FUN_002ca9b0: S_BTA_A
+  f5 FUN_002caa0c: u16, u32, u32, bool, u32, u8, blob x4, T     <- text-bearing (4 blobs)
+  S_BTA_A FUN_002ca818: u8, bool x2, u8, bool x8, u8 x3
+  S_BTA_B FUN_002ca8bc: u8, T, u8 x5, u32 x3
+
+RN_ExtDisp_AudioFile (0x37, USB/SD music files):
+  f0 FUN_002c9f54: S_AF_A                f3 FUN_002c9fb0: u8, u8, u8, u32, u8, u32[10], u32, blob, u8
+  f5 FUN_002ca070: u8, S_AF_Track                                <- text-bearing (6 blobs)
+  S_AF_Track FUN_002c9e50: u8, u8, u32, u32, u8, u32[10], u8 x3, u16, u8, T, u32, blob x6, bool, u8
+
+RN_ExtDisp_USBDevice (0x3f) f0 FUN_002cc034: device list (u8, bool, record, u16 count, count x record);
+  no text, so USB music metadata goes via RN_ExtDisp_AudioFile.
+RN_ExtDisp_CD (0x3a) f0/f2/f5: FUN_002cada8 / FUN_002cae04 / FUN_002cae60 (not yet expanded).
+
+5. Implications for the CarPlay goal
+------------------------------------
+* The cheapest route stays on the WinCE side: a process on WinCE emits an RN_ExtDisp_iPod
+  (or _BTA/_AudioFile) f5 notify with CarPlay's title/artist/album in the blobs, plus the
+  matching f0/f2 status notifies. RNCommLib routes it to GADISP with no sub-CPU change.
+* Open question for Phase 3: does GADISP only render a source's text while that source is
+  active (source state from AudioModeManager 0x17 or TinyModeManager 0x16)? With CarPlay active
+  it shows "Apps", which may be keyed off ExtDispCarPlay status 0x10.
+* GADISP also sends requests back into ExtDisp parts (iPod f1/f3/f4). An emulated source
+  may need to answer them.
+
+6. Next steps
+-------------
+Phase 2: label the f0/f2/f5 fields (callers of the stubs in Player: RNApp_ExtDisp_iPod /
+         UIExtDisp_iPodCache) and the GADISP request handlers (iPod f1/f3/f4, BTA f1/f3/f4).
+Phase 3: in SYS_INF_subcpu.bin (likely Renesas RX), find RN_GADISP's function table from its
+         record (name at 0x124e6) and decode how it chooses iPod/BTA/AudioFile/CarPlay output.
+Logs: grep SER_MSG.LOG for "RN_ExtDisp", "Resona", "GADISP", "Data Pack(ID=".

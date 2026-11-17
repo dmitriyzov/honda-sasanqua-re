@@ -1,0 +1,10 @@
+# Baseline hashes - CR-V CarPlay HU firmware
+# recorded 2026-11-16. Stock files are READ-ONLY references; never patch in place.
+
+626db10246e4899b865fe9cf1151e70e1fc27c24de185a8395b2b25fbd78adc4  SwUpdate.mef
+bcc167f6fdf4af9eaa9b0883577e5a9166fc8bcae6695c0394cb01d7f02a996c  NK.bin
+b7730b1ed65affc6dfd9082d37ac776ca26975f1d46769575753398c271f7085  SwUpdate-cam2048.mef
+55ab405d4191a2b7a1663fbb2865f6fc3fc4af4aeb438b3522edc2d97ee83d0f  analysis/MEF_sections/SYS_INF_subcpu.bin
+511f043097a0ebf530bfc08102647ae97f49b6013a6e947b77536b273f0de0a1  analysis/MEF_sections/LDA_INF_loadingapp.bin
+bfb8a3063820bb7672186300a0fa005205e025f4edf65ff1abfe08e52485f8ff  MEF_extracted/fs/Windows/HMIManager.exe
+8d5d5d1ecf194e0e6e8c90e35fb8d1ff7a6e2d62201dcd28ff7ddd721c29db30  NK_extracted/fs/Windows/LoadingApp.exe

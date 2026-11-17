@@ -1,0 +1,287 @@
+BACKUP-CAMERA EXIT-DELAY PATCH — feasibility notes (2026-11-13)
+==============================================================
+Goal: add ~5-7 s delay before the HU EXITS backup-camera mode, so shuttling R<->D while
+parking in tight spots doesn't flip the screen in/out repeatedly.
+
+OWNER: HMIManager.exe, UICameraService
+  src\UIService\UICameraService\{UICamera_Detector.cpp, UICamera_ShiftPosition.cpp,
+  HONDA\UICamera_DetectorHONDA.cpp, UICameraDeclaration.cpp}
+
+REVERSE-SIGNAL PATH: MICU/sub-CPU -> MiconMsgLib (MiconMsg_DGBoxCameraViewChangeInfo) ->
+  UICamera_Detector / UICamera_ShiftPosition -> event "ReverseShiftPositionChanged".
+  Exit condition symbol: IstExitRearCamera. Also IstExitFrontCornerCamera / IstExitMVCCamera.
+
+EXISTING DELAY MACHINERY (so this is EXTEND, not ADD):
+  - UIDisplay_SwitchStateRearDeley  (+ ...RearDeleyHONDA) = a "rear delay" state in the
+    display-switch state machine (misspelled "Deley"). A post-reverse hold already exists.
+  - UICamera_TurnSWDelayTimer (+ many UICamera_*Timer).
+  - Feature constant: SHOW_CAMERA_AFTER_SHIFTING_FROM_REVERSE (named for exactly this UX;
+    meaning inferred from the symbol, confirm by decompile).
+  - Related: CAMERA_AUTOMATIC_DISPLAY_AT_LOW_SPEED, _VR_ONS_SHOW_CAM_FRM_REV (camera settings).
+
+NOT A CONFIG VALUE: grepped nk_extracted_registry.txt + MEF_extracted/fs for
+  SHOW_CAMERA_AFTER_SHIFTING / RearDel* / TurnSWDelay / CAMERA_AUTO -> nothing. => the
+  timeout is a CODE CONSTANT in HMIManager.exe. Fix = patch it to ~5-7 s (not a setting).
+
+DEPLOYMENT: same gate as the now-playing patch. HMIManager.exe is a flag-1 section
+  (NOR/SD); repackage the MEF with GhidraScripts/python/mef_repack.py (checksums solved).
+  WinCE binary patch -> lower risk than a sub-CPU flash. Good candidate to validate the
+  modify->repackage->flash pipeline. Bundle with other HU patches.
+
+NEXT STEP: decompile UICamera_Detector + the ReverseShiftPositionChanged handler +
+  SwitchStateRearDeley timer to read the actual timeout value + units, confirm the enter/
+  exit flow, and verify re-entering reverse during the hold CANCELS the hide (= the desired
+  anti-flicker). Then identify exact bytes to patch.
+
+CONFIRMED (user 2026-11-13): backup camera displays on the HU screen (not the old iMID). Matches
+  the user's "flips back and forth" description, but verify.
+SAFETY: backup camera; keep an auto-dismiss (speed/timeout). Test carefully.
+
+---- DECOMPILE PASS (2026-11-13) — progress + blocker ----
+Confirmed native owners in HMIManager.exe:
+  FUN_00180684 = UICamera_Detector ctor (builds sub-objs: new 0x2c/0x30/0x40 at this+0xa0/
+                 0xa4/0xa8, +0xac) — one is the delay timer.
+  FUN_001809c0 = UICamera_ShiftPosition ctor.
+  DetectorHONDA logic lives at ~0x0016d000-0x00172000 (UICamera_DetectorHONDA.cpp, 30 code
+  refs) but is VTABLE-ONLY and NOT auto-analyzed; these virtual methods hold the timer-start
+  call with the ms literal.
+Event/condition names (ReverseShiftPositionChanged, IstExitRearCamera,
+  SHOW_CAMERA_AFTER_SHIFTING_FROM_REVERSE) are referenced from DATA tables (edamame compiled
+  HMI script), not native code -> hybrid design.
+BLOCKER: headless prologue-scan function creation lands short of the real DetectorHONDA
+  method bodies (covers=false); the ms timeout constant was NOT extracted. Needs a full
+  interactive Ghidra re-analysis (RTTI/vtable recovery + aggressive disasm) to materialize
+  the virtual methods and trace UICamera_TurnSWDelayTimer start(ms).
+RISK: the delay value may instead be baked into the compiled HMI transition script
+  (ScreenTransition/Camera/*.csc), which would require decoding the edamame format.
+STATUS: feasible (exit-delay mechanism exists); exact patch target NOT yet located.
+(Scratch FUN_ defs were created in the Ghidra project during probing; a real re-analysis
+ would supersede them.)
+
+================================================================================
+HANDOFF — START HERE (future session: backup-camera exit-delay patch)
+================================================================================
+GOAL: add ~5-7 s delay before the CarPlay HU EXITS backup-camera mode, so shuttling
+R<->D while parking in tight spots doesn't flicker the screen in/out.
+READ FIRST: this whole file; MEMORY.md; DESIGN-CarPlay-to-iMID.txt (firmware architecture);
+  MEF-Section-Checksum-Notes.txt (deployment). This task is INDEPENDENT of the DUET/iMID work.
+
+FIRMWARE-101 (only what this task needs):
+  - HU = Mitsubishi/Melco "Sasanqua" head unit, Windows CE on R-Car SH4 (unofficial CarPlay fw).
+  - Camera/HMI display = HMIManager.exe (SH4 LE PE). HYBRID: native C++ (src/UIService/
+    UICameraService/...) + data-driven "edamame" HMI scripts (compiled .tcd/.csc screen/
+    transition blobs carried as data).
+  - Reverse path: MICU/sub-CPU -> MiconMsgLib (MiconMsg_DGBoxCameraViewChangeInfo) ->
+    UICamera_DetectorHONDA -> show/hide. Exit-delay machinery already exists:
+    UIDisplay_SwitchStateRearDeley (+ ...HONDA), UICamera_TurnSWDelayTimer, feature const
+    SHOW_CAMERA_AFTER_SHIFTING_FROM_REVERSE.
+  - DEPLOYMENT GATE SOLVED: patch HMIManager.exe (flag-1 section -> NOR/SD), then repackage the
+    MEF with GhidraScripts/python/mef_repack.py (one's-complement checksums). Back up the
+    internal SD first.
+
+TOOLING:
+  - Ghidra 12.1.3 headless: ~/Downloads/ghidra_12.1.3_PUBLIC/support/analyzeHeadless
+  - Project: <repo>/GhidraProjects (crv-bcan). HMIManager imported as program "HMIManager.exe".
+  - Headless template (run from repo root):
+      analyzeHeadless "<abs>/GhidraProjects" crv-bcan -process HMIManager.exe \
+        -noanalysis [-readOnly] -scriptPath "<abs>/GhidraScripts" -postScript <Script>.java <outfile> <args>
+  - Scripts (GhidraScripts/): StringRefsDecomp.java (decompile funcs referencing a string -
+    follows SH4 literal pools), ScanBackDecomp.java (SH4 prologue scan 0x4f22/0x2fe6),
+    MakeFuncBefore.java, DecompAt.java, DisasmRange.java, FindFuncsWithConstants.java.
+    Python: GhidraScripts/python/strs.py (ASCII+UTF-16LE string scanner; macOS strings lacks -e l).
+
+STATE / PICK-UP POINT:
+  - Confirmed: FUN_00180684 = UICamera_Detector ctor (builds sub-objs new 0x2c/0x30/0x40 at
+    this+0xa0/0xa4/0xa8, +0xac - one is the delay timer); FUN_001809c0 = ShiftPosition ctor.
+  - DetectorHONDA logic ~0x0016d000-0x00172000 is VTABLE-ONLY, NOT auto-analyzed -> the
+    timer-start call with the ms literal is in those virtual methods. Headless prologue-scan
+    landed short (covers=false). NEEDS full re-analysis.
+  - RTTI name strings: UICamera_TurnSWDelayTimer@@ @0x00bb6f04 ; SwitchStateRearDeley@@
+    @0x00bb5f04 ; SwitchStateRearDeleyHONDA@@ @0x00bb61d8 ; sCamera__ReverseShiftPosition@@
+    @0x00bb2fc8. (MSVC: TypeDescriptor = name-8 bytes; it's pointed to by the COL before each vtable.)
+
+FIRST ACTIONS:
+  1. Full Ghidra auto-analysis of HMIManager (GUI preferred): enable RTTI/Windows-RTTI analyzer,
+     aggressive instruction finder, decompiler-param-ID -> materializes the vtable virtual methods.
+  2. From TurnSWDelayTimer RTTI (0x00bb6f04): TypeDescriptor -> COL -> vtable -> find where the
+     timer is STARTED (start/set with a ms arg) inside the ReverseShiftPosition-changed handler;
+     read the literal = current exit delay.
+  3. Patch that literal to ~5000-7000 ms. CONFIRM re-entering reverse during the hold CANCELS the
+     hide (that's the anti-flicker). Repackage MEF (mef_repack.py), flash.
+
+RISK: if the delay is NOT a native literal, it's a parameter in the compiled HMI transition
+  script (ScreenTransition/Camera/*.csc) -> would require decoding the edamame data format (bigger).
+CONFIRMED (user 2026-11-13): backup camera shows on the HU screen (not the old iMID). SAFETY: backup
+  camera - keep an auto-dismiss (speed/timeout); test carefully. (Scratch FUN_ defs from probing
+  are in the project; a real re-analysis supersedes them.)
+
+================================================================================
+EXIT-DELAY LITERAL FOUND — 300 ms  (2026-11-13, session 2)
+================================================================================
+The exit hold is NOT in UICamera_TurnSWDelayTimer (that one is the turn-signal /
+LaneWatch judgement timer: UICamera_TurnSWJudgement.cpp, ctor interval 0).
+It is the state timer of the display-switch state machine's "rear delay" state:
+
+  UIDisplay_SwitchStateRearDeleyHONDA::onEntry()   VA 0x00178a18  (vtable slot 1)
+      0x00178a3e  mov.l  <IAT UICommonLib #168>,r3   ; UI_Timer::UI_Timer(ms,flags)
+      0x00178a40  e54b   mov    #75,r5
+      0x00178a42  mov    #0,r6
+      0x00178a44  mov    r8,r4                       ; the new UIDisplay_StateTimer
+      0x00178a46  mov.l  @r3,r3
+      0x00178a48  4508   shll2  r5                   ; r5 = 75 << 2 = 300  <-- THE VALUE
+      0x00178a4a  jsr    @r3                         ; interval = 300 ms
+      then: timer->+0x28 = 6 (timer id), vtable = UIDisplay_StateTimer (0x73e1bc),
+            timer->+0x24 = owner, this->+0x0c = timer, and finally
+            timer->vt1() = UI_Timer::start()   [UICommonLib #1331 -> NStandardLib #1073]
+  So the hold is 300 ms, built inline as imm<<2 — there is no ms literal in a pool.
+
+HOW THE INTERVAL REACHES THE TIMER
+  UICommonLib #168 = UI_Timer::UI_Timer(this, ms, flags) -> NStandardLib #157 = NTimer ctor,
+  which just stores ms at NTimer+0x14 and flags at +0x1c.  UI_Timer::start() (vtable slot 1,
+  UICommonLib #1331 -> NStandardLib #1073) arms it; the period comes only from the ctor.
+  Units are ms (cross-check: UIHMI_TimeUpdateTimer=60000, UIHMI_ImageManagerTimer=600000,
+  UIDisplay_MuteOffTimer=10000, UISystem_Timer=5000).
+
+STATE MACHINE (UIDisplay_Factory.cpp, states built at 0x00164d40-0x001650a0, id at state+4)
+  0 Startup  1 CameraDraw  2 Idle  3 PowerControl  4 MuteOn  5 ChangeVideo  6 Draw
+  7 DrawMuteOn  8 DrawPinPOn  9 MuteOff  10 Else  11 Setting
+  12 RearDeley  13 RearMuteOn  14 RearMuteOff  15 FatalError
+  Reverse ends:  CameraDraw(1) -> RearMuteOn(13) -> RearDeley(12) [300 ms] -> RearMuteOff(14)
+    - into 12: UIDisplay_SwitchStateRearMuteOn::vt28 (0x00176fa8) and
+               UIDisplay_SwitchController::vt6 (0x0017a348) both call ctx->changeState(12,1)
+    - out of 12: RearDeleyHONDA::vt27 (0x00178b48) is the timer-expiry handler: on id 6 it
+      tears the timer down, then if vt31 (0x00178978: timer gone && this->+0x10 == 9) is true
+      it runs vt30 (0x00178940) = ctx->vt73 / ctx->vt10(prev,1) / ctx->changeState(14,1).
+  The states' context object (state+8) is UIDisplay_SwitchController(HONDA); its vtable slot 2
+  is changeState(id, bool).
+  Neither RearMuteOn::onEntry (0x00177058, just this->+0x0c = 9) nor RearDeley::onEntry touches
+  the panel, so the picture on screen during the 300 ms hold is whatever CameraDraw left up.
+
+PATCH (2 bytes, no code motion, no pool edits)
+  Re-scale the same immediate:   mov #imm,r5 ; shll8 r5   =>  delay = imm * 256 ms
+    file offsets in HMIManager.exe : 0x00168a40 (4b e5 -> imm e5) and 0x00168a48 (08 45 -> 18 45)
+    file offsets in SwUpdate.mef   : 0x0323AC40                   and 0x0323AC48
+    imm 20 -> 5120 ms (5.1 s) | 23 -> 5888 (5.9 s) | 24 -> 6144 (6.1 s) | 27 -> 6912 (6.9 s)
+  Tool: GhidraScripts/python/camera_exitdelay_patch.py (anchors on the 48-byte onEntry
+  prologue, so it works on the exe or straight on the MEF; --verify / --ms N --out / --restore).
+    python3 -I GhidraScripts/python/camera_exitdelay_patch.py SwUpdate.mef --verify
+    cp SwUpdate.mef /tmp/sw.mef && python3 -I ... /tmp/sw.mef --ms 5120 --out /tmp/sw.patched.mef
+    python3 -I GhidraScripts/python/mef_repack.py /tmp/sw.patched.mef /tmp/SwUpdate.final.mef
+  The exe lives in the NAVI section (off 0x1000, flag 1 -> internal SD/NOR, load 0x12000000),
+  so only the NAVI section checksum + header checksum + size field change; the flag-2 sub-CPU
+  image is untouched.  Verified: patch -> disassembles as mov #20,r5 / shll8 r5; --restore
+  reproduces the original file byte-for-byte; the anchor is unique in both the exe and the MEF.
+
+OPEN ITEM BEFORE GOING TO 5-7 s (test on the car, start small)
+  1. Is the camera picture actually on screen during state 12, or has RearMuteOn already blanked
+     it?  Nothing in either onEntry touches the panel, which argues the picture stays, but the
+     RearMuteOn/RearMuteOff naming could also mean a video mute.  Flash 1024 ms (--ms 1024)
+     first: if the picture holds ~1 s longer, the semantics are confirmed; if you get ~1 s of
+     black instead, revert (--restore) - do not go to 5 s.
+  2. Re-entering R during the hold: RearDeley's exit action is gated by vt31 (this->+0x10 == 9),
+     and a rear-on request while in state 12 goes through the controller, so it should leave the
+     state; not yet proven in code.  Check R->D->R inside the hold: the picture must stay and
+     must NOT disappear while still in reverse.
+  Keep an auto-dismiss: the timer still fires, so the camera never sticks forever.
+
+================================================================================
+CAMERA POWER + R->D->R SEMANTICS  (2026-11-13, session 3)
+================================================================================
+Two questions settled statically: (A) does the HU cut camera power at D (making a
+longer display hold useless), and (B) does re-entering R during the hold cancel
+the pending exit.
+
+A. WHO CONTROLS THE CAMERA  --  the HU never commands it off
+------------------------------------------------------------
+HMIManager imports 625 MiconMsgLib symbols. Of the 17 camera-related MiconMsg
+classes, it builds exactly ONE outbound command:
+    MiconMsg_CameraPowerViewModeCtrlInfo        (MiconMsgLib ord 614, dtor 1853)
+      built in UICamera_Utility::vt11            0x0015682c
+      called from UICamera_Detector::vt14        0x0017efac
+                  (HONDA override vt14           0x00170fe8)
+  vt11's field values are only ever:
+      enable byte (ord 9929)  = 1  or  0xF        <- never 0; there is no "off"
+      view        (ord 9934)  = 1 / 2 / 3 / 0xF
+      others      (9342,10676,10149,10678) = 1 / 2 / 0xF
+  0xF is the usual Honda "no request / invalid" code.  So HMIManager can ask for
+  "power on, view N" or "no request" - it cannot ask for power off.
+  HONDA units with the multi-view DGBox take a different branch:
+      UICamera_Utility::vt47  0x00157a28 = (AppSettingLib #126 == 1)   [config flag]
+      UICamera_Utility::vt13  0x00157c50 sends MiconMsg_DGBoxCameraViewChangeInfo
+      (MiconMsgLib ord 311) - again a VIEW change, not a power-off.
+
+MiconMsg_RearCameraCtrlInfo (ord 903/2124) - the message that would actually
+command rear-camera control - is imported by NO module.  Checked all 492 files in
+MEF_extracted/fs/Windows: only Diag.exe [614,1853] and HMIManager.exe
+[614,615,902,904,957,1136,1853,1854,2123,2125] touch any camera MiconMsg at all.
+What HMIManager uses is the RECEIVE/QUERY direction:
+    RearCameraCtrlChgInfo      ord 902/2123    (sub-CPU -> HU change notify)
+    RearCameraCtrlStatusInfo   ord 904/2125    (sub-CPU -> HU status)
+    RequestRearCameraCtrlStatus ord 1136       (HU asks the sub-CPU)
+  Micon message id 0x3127 = RearCameraCtrlStatusInfo; dispatched in
+  UIDisplay_SubCpuManager's id switch at 0x000f102a -> handler 0x000f158a, which
+  forwards to UIDisplayService::vt76 0x000f1b58 -> (this->+8)->vt91.
+=> The rear-camera supply/enable lives in the sub-CPU (Syscon); the HU only reads
+   its state.  Nothing in HMIManager turns the camera off when R is released.
+
+B. NOTHING BLANKS THE SCREEN BEFORE THE DELAY
+---------------------------------------------
+NVideoSurface::Show/Hide (GraphicsLib, imported by name) are reached only from
+    UIDisplay_PanelDrawControl::vt17 0x00179d68  Show()        @0x00179da0
+    UIDisplay_PanelDrawControl::vt16 0x00179e84  Show(x,y,w,h) @0x00179eca
+    UIDisplay_PanelDrawControl::vt18 0x00179fcc  Hide()        @0x0017a004
+  (second copy of the same three at 0x001873f0/0x00187874/0x0018795a).
+The reverse-exit path 13 -> 12 -> 14 never calls vt16/17/18.  Its only PDC call is
+    UIDisplay_SwitchControllerHONDA::vt39 0x0017b24c
+      -> 0x0017a228 (= this->+4->+60, a UIDisplay_Switch member)
+      -> that object's vt15 (PDC vt15 = 0x00179c44, no Show/Hide)
+"Mute" in these state names is the AUDIO mode manager, not a video blank:
+RearDeleyHONDA::vt20 0x00178ae8 is an AMM (RN_AudioModeManager) notify handler.
+The actual display-source restore is ctx->vt10(prev,1) inside RearDeley::vt30,
+i.e. AFTER the delay.  So lengthening the delay lengthens the camera picture.
+
+C. THE EXIT IS A TWO-CONDITION RENDEZVOUS
+-----------------------------------------
+RearDeleyHONDA::onEntry 0x00178a18
+    if (this->+0x0c == 0) { t = new(48); UI_Timer(t, 300, 0); t->vt = StateTimer;
+                            t->+40 = 6; t->+36 = this; this->+0x0c = t; }
+    this->+0x10 = ctx->vt73();        // the AV/AMM mode we are waiting for
+    this->+0x0c->vt1();               // start()  <- restarts on every re-entry
+RearDeleyHONDA::vt27 0x00178b48   (timer expiry, id 6)
+    0x1772a8(this->+0x0c);            // stop/teardown
+    if (this->vt31()) this->vt30();
+RearDeleyHONDA::vt20 0x00178ae8   (AMM notify)
+    if (incoming == this->+0x10 && this->+0x10 != 9) {
+        this->+0x10 = 9; if (this->vt31()) this->vt30(); }
+RearDeleyHONDA::vt31 0x00178978   = NStandardLib#768(this->+0x0c)   // timer stopped
+                                   && this->+0x10 == 9              // AMM done
+RearDeleyHONDA::vt30 0x00178940   = prev = ctx->vt73();
+                                    ctx->vt10(prev, 1);
+                                    ctx->changeState(14, /*force=*/1)
+So the camera is dropped when BOTH the 300 ms timer has expired AND the audio mode
+manager has acknowledged; whichever lands last fires the exit.
+
+D. R -> D -> R DURING THE HOLD  (differs from the intuitive model)
+-----------------------------------------------------------------
+  R        -> camera on, no timer                                      as expected
+  D        -> state 12 entered, timer started                          as expected
+  R again  -> state 12 is LEFT but the timer KEEPS RUNNING.
+              RearDeley's onExit is vtable slot 2 = 0x00011014 = bare `rts`,
+              and UIDisplay_StateTimer::onTimeout 0x00177294 dispatches to
+              timer->+0x24 (the owner state) vtable[27] without checking that the
+              state is current.  vt30 then calls changeState(14, force=1), which
+              bypasses the "already in this state" early-out in changeState
+              (UIDisplay_Switch::vt16 0x0017c64c).
+              By then this->+0x10 is already 9 (AMM acks in tens of ms), so vt31
+              passes.  => the stale timer DOES drop the camera while still in R.
+  D again  -> onEntry reuses the existing timer object and calls start() again,
+              so the full delay restarts.                              as expected
+At 300 ms this is invisible.  At 5 s, R->D->R inside 5 s is the normal parking
+shuffle, so the camera would blank mid-reverse.  THE 2-BYTE PATCH ALONE IS NOT
+ENOUGH for a 5-7 s hold.
+FIX NEEDED (not yet written): give RearDeleyHONDA a real onExit that stops the
+timer.  Its vtable is at 0x007397a4, so slot 2 is the .rdata dword at 0x007397ac
+(currently 0x00011014).  Point it at a small thunk that does
+      r4 = this->+0x0c; if (r4) 0x001772a8(r4); rts
+placed in .text padding.  Alternative: tighten vt31 to also require that this
+state is the controller's current state.
