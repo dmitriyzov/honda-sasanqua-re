@@ -44,6 +44,13 @@ patches/     worked examples, as tool + recipe + expected diff. Never as an imag
 baselines/   SHA-256 of the stock files, so you can prove your copy matches
 ```
 
+## Licence
+
+Dual-licensed: **CC BY 4.0** for the prose and data (`docs/`, `reference/`,
+`baselines/`), **MIT** for the code (`tools/`, `patches/`). Neither covers Honda's or
+Mitsubishi's firmware, none of which is here. See [LICENSE](LICENSE) and
+[LEGAL.md](LEGAL.md).
+
 ## Credit
 
 The SD-card side of this platform was opened up by **Evan Horsley (@evy0311)** —
