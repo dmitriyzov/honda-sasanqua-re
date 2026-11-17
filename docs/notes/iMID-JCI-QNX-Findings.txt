@@ -46,3 +46,23 @@ OPEN / TO VERIFY:
   surviving local UpdatePackages cache.
 - Mounting the ETFS chunks (the poster's blocker). Only the FIRST post is captured here; later
   posts may resolve it or add rooting/mod results.
+
+---- FIRMWARE-TOOL AVAILABILITY (searched 2026-11-16) ----
+Tried to locate the consumer HFL/JCI updater the forum poster used (~$10, caches packages to
+C:\JohnsonControlsIncBRT\UpdatePackages). NO surviving public download found. Two distinct tools:
+  * DEALER HDS tool = exists, but reflashes the module in-car over Bluetooth and gives NO file
+    (Honda/Acura TSBs, e.g. NHTSA SB-10053268-3956; support 800-245-4343). Wrong vector.
+  * CONSUMER PC utility (JCI, Siri-Eyes-Free era ~2012-2015) = the one that cached firmware
+    packages. Appears DEFUNCT; not on Honda sites or in search/archive.
+Current official owner path usb.honda.com / Wi-Fi "System Updates" is for the NEWER Display
+Audio firmware (VIN-tied), not the old iMID/HFL module -> dead end for a 2012-14 iMID.
+REALISTIC LEADS (unverified):
+  1. The driveaccord "iOS in the Car / Siri Update" thread the poster cited has the original
+     $10 instructions/link (bot-gated; user can read). Likely dead, but names the tool.
+  2. Ask a thread member for their cached C:\JohnsonControlsIncBRT\UpdatePackages files = actual
+     firmware bytes, skips the tool. BEST outcome.
+  3. web.archive.org for handsfreelink.com / the old download page (archive.org is fetchable if
+     we get the exact URL).
+CAVEAT: packages are for the 9th-gen ACCORD iMID; CR-V 2012-14 iMID coverage + its being the same
+JCI/SH7761/QNX unit are both UNCONFIRMED. The tool checks compatibility by PART NUMBER -> confirm
+the CR-V iMID part number is in scope before paying.
