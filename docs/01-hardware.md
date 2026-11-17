@@ -48,6 +48,11 @@ is not a hard requirement for the camera path.
   inconclusive. The likeliest explanation is a **unit-level depopulation** of the video decoder
   (connector present, decoder not fitted), not a firmware-disabled feature. Either way the user
   keeps the 2012–14 iMID, whose video input works and hosts the front camera.
+- **iMID internals (Reported for 9th-gen Accord; Inferred for CR-V):** the iMID is a **Johnson
+  Controls** unit — a Renesas **SH7761 (SH-4, 400 MHz)** on **QNX**, ETFS filesystem, Adobe
+  Flash + XML GUI (not WinCE, not a tiny MCU). Its firmware is obtainable via the Honda **HFL
+  updater** (local cache `C:\JohnsonControlsIncBRT\UpdatePackages`). Details and caveats:
+  [12-duet-imid-bridge.md](12-duet-imid-bridge.md), [notes/iMID-JCI-QNX-Findings.txt](notes/iMID-JCI-QNX-Findings.txt).
 - The head unit has **zero DUET support** (Verified: no DUET strings in any WinCE binary or the
   V850 image). It emits B_CAN for the cluster. See [12-duet-imid-bridge.md](12-duet-imid-bridge.md).
 - Stock screenless radio 39100-T0A: Panasonic `MN103SH40` host + **NEC/Renesas `V850ES/SJ3`**

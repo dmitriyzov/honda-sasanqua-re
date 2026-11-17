@@ -107,6 +107,25 @@ building.
   control/clock messages) — the genuinely hard part — but not the now-playing title/artist/
   album frames. Those still need an in-car capture of a real Honda radio.
 
+## The iMID firmware — a receiver-side decode route — **Reported (Accord), Inferred for CR-V**
+
+A 9th-gen Accord teardown thread (see [notes/iMID-JCI-QNX-Findings.txt](notes/iMID-JCI-QNX-Findings.txt))
+reports the iMID is a **Johnson Controls** unit running a **Renesas SH7761 (SH-4, 400 MHz)** on
+**QNX** with an **ETFS** filesystem and an **Adobe Flash + XML** GUI — *not* a small MCU, and
+*not* Windows CE. Crucially, its **firmware is obtainable**: the Honda **HFL updater** tool
+caches every iMID update locally (`C:\JohnsonControlsIncBRT\UpdatePackages`) as gzip packages
+(`up.0`…`up.17`, the `up.2+` being gzipped ETFS chunks).
+
+Why this is a strong lead: the iMID firmware holds the **DUET receiver/parser**, so static
+analysis could decode the DUET framing **and** reveal exactly which source messages/fields the
+iMID accepts — the masquerade answer — without a clean hardware capture. SH-4 means our tooling
+(Ghidra SuperH4, `tools/sh4/sh4dis_cap.py`) applies; QNX binaries are ELF.
+
+**Caveats:** this is the *Accord* iMID; the CR-V 2012–14 iMID being the same JCI/SH7761/QNX unit
+is likely but **unconfirmed** (verify by part number / HFL-updater coverage / teardown). The HFL
+updater/server may no longer be reachable, and the forum poster was stuck mounting the ETFS
+chunks — "we can read it" is not proven.
+
 ## Bench status — **Open**
 
 The stock 39100-T0A radio powers up on the bench (B+/ACC/GND on Audio Unit Connector A) with

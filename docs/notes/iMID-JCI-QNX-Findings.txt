@@ -1,0 +1,48 @@
+iMID internals + firmware acquisition (JCI / SH7761 / QNX) — from a 9th-gen Accord thread
+=========================================================================================
+2026-11-16. Source: driveaccord.net "iMid software hacking/rooting discussion" thread, FIRST
+POST (user-pasted; the forum is bot-gated, so not independently fetched/verified by us).
+SCOPE: 9th-gen Accord (2013-2017) iMID. Applicability to the 2012-14 CR-V iMID is INFERRED
+(shared Honda/JCI iMID platform is likely) but NOT CONFIRMED — verify by part number /
+HFL-updater coverage / teardown. Treat the whole post as a credible-but-second-hand report.
+
+REPORTED FACTS (from the poster):
+- VENDOR: the iMID is made by Johnson Controls Inc. (JCI) — NOT Mitsubishi/Melco (that is the
+  head unit). Different vendor, different software stack.
+- CPU: non-navi iMID = Renesas SH7761, 400 MHz, SH-4. So the iMID is a capable SH-4 app
+  processor, NOT a tiny MCU — same ISA family as the HU's R-Car SH4, so our SH-4 tooling applies
+  (Ghidra SuperH4, tools/sh4/sh4dis_cap.py).
+- OS: custom QNX built for the SH7761 (likely QNX Car Platform). NOT Windows CE -> REFUTES the
+  drive2.ru "iMID runs WinCE" rumor.
+- FILESYSTEM: ETFS (QNX Embedded Transaction FS). /dev/etfs1 = raw boot image; userland mounts
+  to /dev/etfs2.
+- GUI: driven by Adobe Flash with heavy XML configuration -> display layouts may be Flash/XML
+  assets, potentially moddable without touching native code.
+
+FIRMWARE ACQUISITION (the key lead):
+- The official Honda "HFL updater" (HandsFreeLink; ~$10, from the 2014 "iOS in the Car / Siri"
+  update saga) DOWNLOADS EVERY iMID firmware update release and caches them locally at
+  C:\JohnsonControlsIncBRT\UpdatePackages. Confirms the user's recollection that Accord iMIDs
+  update over Bluetooth via a Honda tool.
+- Each package = a gzip archive (use 7zip). Inside: a root .ini compatibility manifest + 18
+  gzipped sub-packages up.0 .. up.17.
+    up.0        = main_instructions.ini (offsets of the nand files in up.2..up.17)
+    up.2..up.17 = 'whole_nand' folders = gzipped chunks of the userland ETFS image (-> /dev/etfs2)
+- Tools to work ETFS: a QNX eval image in VMware; commands fs-etfs-ram + etfsctl. The poster was
+  STUCK mounting the raw ETFS chunks as one filesystem (`mount -t etfs /dev/etfs2 /tmp` errored);
+  UNRESOLVED in the first post.
+
+WHY THIS MATTERS FOR THE DUET BRIDGE:
+- The iMID firmware contains the DUET RECEIVER/parser -> a STATIC route to decode DUET framing
+  AND exactly which source messages/fields the iMID accepts (= the masquerade answer), which
+  complements or beats hardware sniffing. QNX binaries are ELF.
+- The Flash/XML GUI may expose the display field structure directly.
+
+OPEN / TO VERIFY:
+- Is the 2012-14 CR-V iMID the same JCI/SH7761/QNX unit? UNCONFIRMED. (CR-V iMID part is
+  78260-T0A-...; the user's bench "newer" iMID was 78260-TR7-A150 = Civic.) Check via part
+  number, whether the HFL updater carries a CR-V iMID package, or a teardown (look for an SH7761).
+- Is the HFL updater / JCI update server still reachable in 2026? The lead is the tool + any
+  surviving local UpdatePackages cache.
+- Mounting the ETFS chunks (the poster's blocker). Only the FIRST post is captured here; later
+  posts may resolve it or add rooting/mod results.
