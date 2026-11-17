@@ -36,6 +36,12 @@ Organised by what you are trying to do.
    get wrong
 2. [07-resona-extdisp.md](07-resona-extdisp.md) — the external-display protocol to the iMID
 
+## "I want Now Playing on the old (2012–14) iMID"
+
+1. [12-duet-imid-bridge.md](12-duet-imid-bridge.md) — the DUET-vs-GA-Net split, the
+   CD-Text masquerade strategy, the Metra HDCC CAN→DUET reference module, and the bench status
+2. [../reference/duet-pinout.csv](../reference/duet-pinout.csv) — iMID 32P + radio 20P pins
+
 ## "I want to know what is NOT known"
 
 See the open items at the end of each document. The honest summary:
@@ -47,6 +53,9 @@ See the open items at the end of each document. The honest summary:
 - `loading_kflg` / `loading_kflg_update` are not fully traced.
 - Whether the authoritative checksum over the SD's OS image lives in the image or in
   NOR's boot metadata.
+- **DUET** internal framing to the old iMID is **not decoded** — no capture of a real
+  now-playing frame yet, and the bench radio won't play past a security lock. The pinout and
+  the DUET-vs-GA-Net split *are* known; see [12-duet-imid-bridge.md](12-duet-imid-bridge.md).
 
 ## A note on how to read these documents
 

@@ -147,3 +147,33 @@ time of the change so bytes can be matched to meaning. One action per capture is
   - Don't probe a >5 V line straight into a cheap analyzer (section 3).
   - Don't forget the common ground tie between supply, radio, and analyzer.
   - Don't short adjacent pins with bare probes — use the hook clips.
+
+================================================================================
+BENCH REALITY (2026-11-16) — stock radio won't play; feedback + HDCC notes
+================================================================================
+Powering the 39100-T0A on the bench (A3 +B_AUDIO + A24 ACC tied to +12V, A1 GND): the
+unit BOOTS (CD insert/eject + ~1s spin work = MCU + mechanism alive) but will NOT enter
+play mode -- CD spins ~1s then stops, and the CD/FM source buttons do nothing.
+Most likely cause: SECURITY / B_CAN ENABLE-LOCK. These radios gate audio operation on a
+B_CAN handshake from the MICU (ignition status + anti-theft, A12 SCTY_RADIO_SW). With no
+B_CAN/MICU present the radio boots but refuses to play; the anti-theft part may be
+VIN/MICU-paired (possible hard stop on the bench).
+Second suspect: SUPPLY BROWN-OUT on CD spin-up ("spins then stops" is the classic signature)
+-- raise the current limit to ~5A / use a battery, and watch the supply voltage hold during
+the spin.
+
+DIAGNOSING WITH NO SCREEN/SPEAKERS: you have almost no feedback. Two fixes:
+  * CONNECT A SPEAKER to the Audio Unit Connector A speaker outputs -> FM should hiss/tune,
+    CD should be audible. Without it, "FM does nothing" is unmeasurable.
+  * Watch supply CURRENT for activity (jumps on button press) and VOLTAGE for brown-out.
+Also try B+ first, THEN apply ACC separately (some units want to see the ACC transition).
+
+CONSEQUENCE: capturing real now-playing (CD-Text) frames ON THE BENCH may be blocked by the
+security lock. Viable routes instead:
+  * HDCC/AXHN-1 for the PROTOCOL (framing/handshake) -- see DUET-Bridge-Option.txt.
+  * IN-CAR back-probe of DUET for the now-playing PAYLOAD (everything already enabled there).
+
+HDCC/AXHN-1 ANALYZER SAFETY: DUET_CONT is tied to ACC = static 12V. It is NOT a data line --
+it carries no bits -- so DO NOT clip the (5V) analyzer to it; it would exceed the input rating.
+Capture only DUET_TX / DUET_RX (meter them first: expect <=5V logic, probe direct; if >5V use a
+divider). Confirm DUET_CONT state with a multimeter (~12V with ACC on).

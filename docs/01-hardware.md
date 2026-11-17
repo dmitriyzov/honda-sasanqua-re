@@ -42,9 +42,27 @@ is not a hard requirement for the camera path.
 
 ## Related units
 
-- The 2015–16 iMID has **no usable video input** (bench-tested: pins exist but unlabelled,
-  video in produces nothing). Almost certainly a depopulated board variant, not a disabled
-  feature — it cannot be enabled in firmware.
-- The head unit has **zero DUET support** (verified: no DUET strings in any WinCE binary or
-  the V850 image).
-- Stock screenless radio 39100-T0A: see the notes; `V850ES/SJ3` is the DUET dump target.
+- The 2015–16 iMID (e.g. `78260-TR7-A150`) **probably** has no usable video input — but this
+  is **Inferred, not verified.** The 32P connector *does* carry the camera pins; the one bench
+  test fed video in without first triggering the iMID's video-input mode, so it was
+  inconclusive. The likeliest explanation is a **unit-level depopulation** of the video decoder
+  (connector present, decoder not fitted), not a firmware-disabled feature. Either way the user
+  keeps the 2012–14 iMID, whose video input works and hosts the front camera.
+- The head unit has **zero DUET support** (Verified: no DUET strings in any WinCE binary or the
+  V850 image). It emits B_CAN for the cluster. See [12-duet-imid-bridge.md](12-duet-imid-bridge.md).
+- Stock screenless radio 39100-T0A: Panasonic `MN103SH40` host + **NEC/Renesas `V850ES/SJ3`**
+  sub-micon (the DUET/GA-Net controller, 1 MB flash) — the DUET dump target. See
+  [notes/StockRadio-Hardware-IDs.txt](notes/StockRadio-Hardware-IDs.txt).
+
+## Buses to the old (2012–14) iMID — DUET vs GA-Net
+
+Two **separate** buses on the iMID 32P connector (Verified from the SM pinout), easy to
+conflate:
+
+| Bus | Pins | What it is |
+|---|---|---|
+| **DUET** | `DUET_RX`/`DUET_TX` + `DUET_CONT` | 3-wire single-ended audio-unit↔iMID link; the **now-playing** carrier. Not a firmware protocol name (zero strings). |
+| **GA-Net** | `GA_BUS+` / `GA_BUS−` (differential) | Honda IEBus, the inter-unit **command** bus (`MiconMsg_GaNet*`). |
+
+`DUET_CONT` is a wake/enable (tie to ACC to enable). Full pinout and the bridge plan:
+[12-duet-imid-bridge.md](12-duet-imid-bridge.md), [../reference/duet-pinout.csv](../reference/duet-pinout.csv).

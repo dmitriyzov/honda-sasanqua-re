@@ -1,0 +1,127 @@
+# DUET and the old (2012–14) iMID — the bridge
+
+**Goal.** Get CarPlay "Now Playing" text onto the user's *installed* 2012–14 iMID. That
+iMID is kept because it hosts the front-camera video input (used for tight-space parking);
+the newer B_CAN iMID can't take that video. The 2015–16 CarPlay head unit speaks **B_CAN**,
+not DUET, while the old iMID is fed over **DUET** — so a translator sits between them.
+
+Source notes: [notes/DUET-Bridge-Option.txt](notes/DUET-Bridge-Option.txt),
+[notes/DUET-Capture-Analysis.txt](notes/DUET-Capture-Analysis.txt),
+[notes/DUET-Bench-Bringup-Checklist.txt](notes/DUET-Bench-Bringup-Checklist.txt),
+[notes/StockRadio-Hardware-IDs.txt](notes/StockRadio-Hardware-IDs.txt).
+Pinout table: [../reference/duet-pinout.csv](../reference/duet-pinout.csv).
+
+Confidence markers follow the repo convention (**Verified** / **Inferred** / **Open**).
+
+## Two separate buses: DUET vs GA-Net — **Verified**
+
+An earlier working theory held that "DUET" was just another name for GA-Net/IEBus. **The
+service-manual pinout refutes that.** On the iMID 32P connector, `DUET_RX` (A13),
+`DUET_TX` (A29) and `DUET_CONT` (A30) are *distinct pins* from `GA_BUS−` (A11) / `GA_BUS+`
+(A27). They are two different buses on the same connector:
+
+- **DUET** — a 3-wire, UART-like, single-ended link (`RX` + `TX` + a separate `CONT`
+  control/wake line). It is the audio-unit ↔ iMID display/data link and the **now-playing
+  text carrier**. Note: "DUET" is a Honda *harness/signal* name — it appears in **zero**
+  firmware strings (not in any WinCE binary, nor the V850 image). It is not a protocol name
+  the code uses.
+- **GA-Net** — Honda's IEBus (the differential `GA_BUS±` pair, ~17–18 kbit/s), the
+  inter-unit *command* bus. The HU firmware's `MiconMsg_GaNet*` classes are this bus.
+
+The bridge's text target is **DUET**, not GA-Net. The two-bus split and the pin assignments
+are Verified from the official Honda SM pinout. DUET's internal **framing is Open**
+(not yet captured or decoded).
+
+## DUET physical model — **Inferred** (pending capture)
+
+Three wires, bidirectional: audio unit and iMID each transmit, and `DUET_CONT` is a
+control/wake line. The one capture we have (a third-party forum `.logicdata`, see
+[notes/DUET-Capture-Analysis.txt](notes/DUET-Capture-Analysis.txt)) shows a ~350 kbit/s
+PWM burst that its author describes as a head-unit **handshake** — i.e. the audio-unit→iMID
+line, *not* song data. `DUET_CONT` is confirmed a wake/enable: the Metra HDCC (below) only
+set the iMID clock once `DUET_CONT` was tied to ACC.
+
+Which of `RX`/`TX` carries radio→iMID is **ambiguous** from the net names (both connectors
+label them identically), so capture both and let the active line decide.
+
+## Pinout — **Verified** ([reference/duet-pinout.csv](../reference/duet-pinout.csv))
+
+- **iMID side:** 32P Connector A, *"without navigation"* variant. Only the no-nav config
+  carries DUET **and** the camera pins; nav-equipped cars leave `DUET_*` and the camera pins
+  **Not Used** and feed the iMID over GA-Net/B_CAN while routing camera to the nav/main
+  screen. This confirms DUET is specifically the **base/no-screen-radio** audio-display link.
+- **Radio side:** Audio Unit Connector B (20P) on the 39100-T0A screenless radio
+  (`B4 DUET_RX`, `B5 DUET_TX`, `B14 DUET_CONT`, `B15 SH_DUET`). Main power is on Audio Unit
+  Connector A: `A3 +B_AUDIO` (constant 12 V), `A24 ACC` (switched 12 V), `A1 GND`.
+
+## Bridge architecture — **Inferred**
+
+`B_CAN` (from the CarPlay HU) → **ESP32** (or similar) → `DUET` (to the old iMID). The
+B_CAN side is well understood and decodable statically: the HU already emits now-playing on
+B_CAN for iPod/USB/BT/CD with **no firmware change**, and CarPlay is made to appear on B_CAN
+as "iPod" via the 2-byte sub-CPU patch (see [07-resona-extdisp.md](07-resona-extdisp.md) and
+[notes/DESIGN-CarPlay-to-iMID.txt](notes/DESIGN-CarPlay-to-iMID.txt)). The **DUET side is the
+real unknown.** The camera path is untouched (separate analog video into the iMID); the
+bridge only *adds* now-playing, and is fully reversible (unplug it).
+
+## Masquerade as CD, not iPod — **Inferred**
+
+The old iMID **hosts iPod/USB itself** (it generates that now-playing internally), so it
+likely has **no DUET receive-path** for externally-fed iPod/USB info. The sources it
+*displays from DUET* are the **HU-fed** ones: CD, Radio, and probably BT. So the bridge must
+masquerade as a HU-fed source.
+
+Ranking: **CD-Text is the top target** — it shows title/artist/album (exactly the fields we
+need) and is trivially bench-capturable with a CD-Text disc. XM is richer (adds genre) but
+needs a live signal (an in-car capture). BT is a fallback. (Display-mode inventory from an
+owner video: CD = track#/title/artist/album/time; XM = + genre; iPod/USB are iMID-owned and
+show artwork/progress the bus cannot drive.)
+
+## Artwork is out of reach — **Verified reasoning**
+
+The cover-art JPEG never leaves the HU on any bus (B_CAN carries only a `HasArtwork` flag),
+and the iMID's artwork + progress-bar screen is local to its own iPod hosting. The best the
+bridge can achieve is **rich text**. The only route to artwork would be emulating an iPod on
+the iMID's USB/iAP port *and* extracting the art from the HU — a much larger, separate
+project (kept as a stretch "Path 2" in the notes).
+
+## The Metra HDCC / AXHN-1 — a working CAN→DUET reference (the key enabler)
+
+The user's prior aftermarket install used a Metra **HDCC** (now **AXHN-1**): an STM32-based
+module that already does CAN→DUET and makes the iMID's factory clock settable. In the current
+car it is the **sole DUET source** to the iMID (the CarPlay HU has no DUET), so it is a
+**known-good, triggerable DUET transmitter the iMID obeys** — the same architecture we are
+building.
+
+- **Board:** STM32 (64-pin LQFP) brain; TI `TPA3111D1` class-D amp + Omron `G6S-2` relay
+  (chime injection); micro-USB (Metra updater); `J2`/`J3` 4-pin headers (likely SWD).
+- **Why it matters:** it's *analyzable* (ARM, unlike the Honda V850/Panasonic) and it
+  **routes around the Honda radio**, which is security/B_CAN enable-locked and won't play on
+  the bench.
+- **Plan:** (1) **sniff** `DUET_TX/RX/CONT` while setting the clock via steering-wheel
+  controls — known content → cracks framing/handshake/checksum; (2) **dump** the STM32 over
+  SWD (if read-out protection is off) for the frame-builder/handshake code, portable into the
+  ESP32.
+- **Caveat — Inferred:** the HDCC does clock + chimes + SWC retention, **not media
+  metadata**. It gives the *protocol foundation* (framing/handshake/checksum/addressing +
+  control/clock messages) — the genuinely hard part — but not the now-playing title/artist/
+  album frames. Those still need an in-car capture of a real Honda radio.
+
+## Bench status — **Open**
+
+The stock 39100-T0A radio powers up on the bench (B+/ACC/GND on Audio Unit Connector A) with
+the mechanism alive (CD insert/eject/spin), but **will not enter play mode** (CD spins ~1 s
+then stops; source buttons inert). Most likely a **security/B_CAN enable-lock**
+(`SCTY_RADIO_SW` / missing MICU handshake), possibly compounded by a supply **brown-out** on
+CD spin-up. So capturing real now-playing frames *on the bench* may not be possible. The
+viable routes are the **HDCC** (for the protocol) and an **in-car back-probe capture** (for
+the now-playing payload). See [notes/DUET-Bench-Bringup-Checklist.txt](notes/DUET-Bench-Bringup-Checklist.txt).
+
+## Open items
+
+- DUET framing / bit encoding / checksum: **not decoded** — needs a capture.
+- Which DUET line carries radio→iMID: **not pinned** — capture both.
+- Whether the HU's `RN_GADISP` has a **GA-Net output path** that could drive an old iMID more
+  directly (would shrink or remove the bridge): **not investigated** — high-value lead.
+- Whether **BT is HU-fed over DUET** (affects the masquerade choice): **unconfirmed**.
+- Getting the stock radio to actually **play on the bench** past the security lock: **unsolved**.

@@ -25,6 +25,9 @@ trying to do, not by what we happened to look at.
 | Micon (main↔sub-CPU) message IDs | **Mapped.** 21 camera messages by wire ID |
 | V850 sub-CPU image layout | **Partly mapped.** RX/TX tables found; `callt` prologues still obstruct xrefs |
 | `BACK_LT` → `CAMERA_VCC` trace | **Open.** Both ends located, wire between them not traced |
+| DUET vs GA-Net (old-iMID buses) | **Mapped.** Separate buses; DUET = 3-wire audio-unit link, pins known |
+| CarPlay → old-iMID bridge | **Designed.** B_CAN→DUET via ESP32, masquerade as CD; Metra HDCC is the reference |
+| DUET framing / now-playing frames | **Open.** Not captured; bench radio won't play (security lock) |
 
 ## Hardware
 
