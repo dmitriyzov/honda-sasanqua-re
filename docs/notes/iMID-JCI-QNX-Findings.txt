@@ -66,3 +66,40 @@ REALISTIC LEADS (unverified):
 CAVEAT: packages are for the 9th-gen ACCORD iMID; CR-V 2012-14 iMID coverage + its being the same
 JCI/SH7761/QNX unit are both UNCONFIRMED. The tool checks compatibility by PART NUMBER -> confirm
 the CR-V iMID part number is in scope before paying.
+
+---- HDS CORRECTION + FIRMWARE DUMP/COMPARE STRATEGY (2026-11-17) ----
+TOOL = HDS (Honda Diagnostic System, PRE-2017; iHDS is 2017+), day-pass licensed (~$10). HDS
+includes the HFT/HFL update tool = what we were calling the "HFL updater". Still no confirmed
+download source. HDS reflashes in-car, but per the Accord thread its JCI packages cache locally
+(C:\JohnsonControlsIncBRT\UpdatePackages) = the file we want.
+
+DUMPING iMID FIRMWARE (hardware, if HDS/packages unavailable) -- assuming JCI SH7761/QNX/ETFS-on-NAND:
+  1. NAND flash chip read = most reliable. ID the NAND on the iMID board; read in-circuit (hard) or
+     desolder + NAND programmer -> raw ETFS image. Needs board access + NAND part number.
+  2. SH-4 H-UDI/JTAG (SH7761 has it) via a Renesas E10A-class emulator -> halt + read. Niche tooling.
+  3. QNX serial console (UART) if exposed -> possible shell + copy FS. Usually locked.
+  4. CLEANEST: the HDS update package (software, no hardware) -- gated on HDS + a package covering
+     this unit's part number.
+  Neither iMID opened/ID'd yet. Start: open one, read NAND + SoC markings, confirm it's an SH7761.
+
+COMPARE-AND-MODIFY (user idea; promising; GATED on getting firmware):
+  If old (DUET) and new (B_CAN) iMIDs are the same JCI/SH7761/QNX platform, firmware likely shares
+  most code, differing mainly in the input-bus handler. Old iMID connector ALREADY has B_CAN pins
+  (A15/A31). Two routes:
+   A. FLASH the new (CAN) firmware onto the OLD hardware -> native CAN now-playing AND keeps video
+      input -> both camera + now-playing, NO external bridge. Risks: part-number compat check may
+      reject/brick; new fw may not drive old board's video path; brick recovery.
+   B. PATCH the old firmware to add a B_CAN now-playing listener, using the new firmware's CAN parser
+      as reference (diff the two images). Keeps all old features (video); controlled; real QNX/SH4
+      RE+dev effort.
+  Either could ELIMINATE the ESP32 bridge. Trade-off: higher reward (native, keeps video, no extra
+  HW) but higher risk + gated on firmware access + flashability. Keep the ESP32 bridge as the
+  near-term sure thing; this as the elegant long-shot.
+
+DUDU CAN LOG (log_2026-07-26_0.txt, from the dudu-auto thread): NOT an OEM iMID capture. Internal
+log of an AFTERMARKET DUDU Android unit (UIS7870) + a Ruizhicheng "CanBox" (protocolId 4325674,
+"睿智诚15款本田CRV高配", box HW HD-RZ-01-0002-N12). Frames = CanBox->Android proprietary protocol:
+2e <type> <len> <payload> <cksum>, cksum = ~sum(type..payload)&0xFF. Sampled content = climate
+(BentianAirRecei) + mileage; no OEM iMID now-playing/clock frames. Confirms 2015 CR-V data rides
+CAN + a CanBox decodes it, but adds no OEM iMID internals. (Dudu-auto thread itself: JS-rendered,
+not yet fetched -- awaiting user paste.)
