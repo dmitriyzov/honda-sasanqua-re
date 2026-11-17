@@ -42,6 +42,12 @@ Organised by what you are trying to do.
    CD-Text masquerade strategy, the Metra HDCC CAN→DUET reference module, and the bench status
 2. [../reference/duet-pinout.csv](../reference/duet-pinout.csv) — iMID 32P + radio 20P pins
 
+## "I want a setting in the menu instead of a reflash"
+
+[13-ui-settings.md](13-ui-settings.md) — what the UI is made of, where settings are stored,
+and an honest cost estimate per approach. A rear-camera settings screen already exists,
+which changes the shape of the problem.
+
 ## "I want to know what is NOT known"
 
 See the open items at the end of each document. The honest summary:

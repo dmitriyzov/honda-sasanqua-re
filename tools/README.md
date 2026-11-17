@@ -37,7 +37,7 @@ python3 -m pip install --target tools/pylibs capstone
 
 | Tool | Does |
 |---|---|
-| `micon_msg_ids.py [substring]` | `MiconMsg` class → 2-byte wire ID, by decoding each ctor. Default filter `Camera` |
+| `micon_msg_ids.py <MiconMsgLib.dll> <rtti.json> [substring]` | `MiconMsg` class → 2-byte wire ID, by decoding each ctor. `<rtti.json>` comes from `rtti_map.py`. Default filter `Camera` |
 | `rnparts.py`, `routes.py` | Resona parts and routing tables |
 
 ## A note on `-I`

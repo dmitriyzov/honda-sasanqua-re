@@ -1,15 +1,27 @@
 # MiconMsgLib.dll: message class -> 2-byte Micon wire id (read from each ctor: this+4/this+5).
-# usage: python3 -I micon_msg_ids.py [name-substring]   (default "Camera")
+#
+# usage: python3 -I micon_msg_ids.py <MiconMsgLib.dll> <rtti.json> [name-substring]
+#   <rtti.json>       produced by tools/sh4/rtti_map.py over the same DLL
+#   [name-substring]  filter on class name; default "Camera"
+#
+# Example:
+#   python3 -I tools/sh4/rtti_map.py  .../MiconMsgLib.dll  > micon_rtti.json
+#   python3 -I tools/micon/micon_msg_ids.py .../MiconMsgLib.dll micon_rtti.json Camera
 
-import sys,struct,json
-sys.path.insert(0,"~/Documents/CR-V Radio/firmware/GhidraScripts/python")
+import sys,os,struct,json
+HERE=os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0,HERE)
+sys.path.insert(0,os.path.join(HERE,os.pardir,'sh4'))    # pe.py
 from pe import PE
-SP="/private/tmp/claude-501/-Users-user-Documents-CR-V-Radio-firmware/90b8f2ee-f6b3-46ce-97e0-5b1b88f12200/scratchpad"
-p=PE("~/Documents/CR-V Radio/firmware/MEF_extracted/fs/Windows/MiconMsgLib.dll"); b=p.b
+
+if len(sys.argv) < 3:
+    print(__doc__ or "usage: micon_msg_ids.py <MiconMsgLib.dll> <rtti.json> [substring]")
+    raise SystemExit(1)
+p=PE(sys.argv[1]); b=p.b
+m=json.load(open(sys.argv[2]))
 o=struct.unpack_from('<I',b,0x3c)[0]; ed=struct.unpack_from('<I',b,o+24+96)[0]
 e=p.off(p.base+ed); _,_,_,_,nm,base,nf,nn,af,an,ao=struct.unpack_from('<IIHHIIIIIII',b,e)
 ords={base+i:p.base+p.u32(p.base+af+4*i) for i in range(nf)}
-m=json.load(open(SP+"/micon_rtti.json"))
 vt2n={}
 for k,vs in m.items():
     for v in vs: vt2n[v['vtable']]=k.replace('.?AV','').replace('@@','')
@@ -29,7 +41,7 @@ def ids(va):
             v=p.u32(ea)
             if v in vt2n: vt=vt2n[v]
     return f4,f5,vt
-want=sys.argv[1] if len(sys.argv)>1 else "Camera"
+want=sys.argv[3] if len(sys.argv)>3 else "Camera"
 seen={}
 for ordn,va in sorted(ords.items()):
     r=ids(va)

@@ -43,7 +43,8 @@ faster than a Ghidra round-trip for reading one function.
 ```bash
 python3 -I tools/sh4/rtti_map.py       # MSVC RTTI -> vtables/methods/bases
 python3 -I tools/sh4/msvc_vtables.py   # recovers the vtable-only classes Ghidra misses
-python3 -I tools/micon/micon_msg_ids.py [name-substring]   # MiconMsg class -> 2-byte wire ID
+python3 -I tools/sh4/rtti_map.py <MiconMsgLib.dll> > micon_rtti.json
+python3 -I tools/micon/micon_msg_ids.py <MiconMsgLib.dll> micon_rtti.json [substring]
 ```
 
 Two things that make symbol recovery unusually productive here:

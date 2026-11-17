@@ -3,7 +3,11 @@
 # usage: python3 -I rtti_map.py <pefile> <out.json> [name-substring ...]
 # Full MSVC RTTI map for a PE: class name -> vtable(s), methods, base classes.
 import sys,struct,re,os,json
-sys.path.insert(0,"~/Documents/CR-V Radio/firmware/GhidraScripts/python")
+import sys,os
+HERE=os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0,HERE)                                  # pe.py lives beside the sh4 tools
+sys.path.insert(0,os.path.join(HERE,os.pardir,'sh4'))    # ...or one level over, for other dirs
+sys.path.insert(0,os.path.join(HERE,os.pardir,'pylibs')) # vendored capstone, if present
 from pe import PE
 p=PE(sys.argv[1]); b=p.b
 def va(off):
