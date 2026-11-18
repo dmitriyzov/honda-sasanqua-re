@@ -25,9 +25,9 @@ trying to do, not by what we happened to look at.
 | Micon (main↔sub-CPU) message IDs | **Mapped.** 21 camera messages by wire ID |
 | V850 sub-CPU image layout | **Partly mapped.** RX/TX tables found; `callt` prologues still obstruct xrefs |
 | `BACK_LT` → `CAMERA_VCC` trace | **Open.** Both ends located, wire between them not traced |
-| DUET vs GA-Net (old-iMID buses) | **Mapped.** Separate buses; DUET = 3-wire audio-unit link, pins known |
-| CarPlay → old-iMID bridge | **Designed.** B_CAN→DUET via ESP32, masquerade as CD; Metra HDCC is the reference |
-| DUET framing / now-playing frames | **Open.** Not captured; bench radio won't play (security lock) |
+| DUET now-playing protocol | **DECODED.** 19,200 8N1 ASCII, DLE/STX/ETX, type byte (title/album/artist), checksum `0x13^xor(payload)` — [reference/duet-nowplaying-protocol.md](reference/duet-nowplaying-protocol.md) |
+| Which bus carries now-playing | **Verified by ablation.** It's **DUET** (GA-Net and B_CAN disconnect with titles still working; unplugging DUET blanks them) |
+| CarPlay → old-iMID bridge | **Path clear.** ESP32 UART @ 19,200 8N1 emits the decoded DUET frames with CarPlay's title/artist/album — a formatting task now |
 
 ## Hardware
 
