@@ -14,14 +14,16 @@ Pinout table: [../reference/duet-pinout.csv](../reference/duet-pinout.csv).
 
 Confidence markers follow the repo convention (**Verified** / **Inferred** / **Open**).
 
-> **MAJOR CORRECTION (2026-11-18, from an in-car capture).** Earlier drafts of this doc said
-> DUET carries now-playing. A 4-channel capture of the **proven combo** — stock HU playing a
-> CD, iMID showing the title — proves otherwise: **DUET is only a power-on handshake**;
-> **B_CAN carries no song metadata** (full CRC-valid decode, 38 IDs, none track the songs, no
-> ASCII anywhere); and by elimination **now-playing rides GA-Net (`GA_BUS±`)** — a GA_BUS
-> capture is pending to confirm. See
-> [notes/DUET-CAN-FirstCapture.txt](notes/DUET-CAN-FirstCapture.txt). Read the DUET-centric
-> framing below with this correction in mind.
+> **CORRECTION HISTORY (2026-11-18).** This bounced around, so here is the settled truth from a
+> **physical ablation** on the working stock-HU + iMID: unplugging **GA-Net** and **both B_CAN**
+> wires leaves titles working and updating; unplugging **DUET_RX** blanks the title on the next
+> track change (re-plug → it returns). **Now-playing is on `DUET_RX` — Verified.** DUET is a
+> **~350 kbit/s PWM** link (HIGH-pulse width encodes the bit), *not* UART and *not* a mere
+> handshake — the earlier "handshake only" and "GA-Net by elimination" reads were both wrong (I
+> checked DUET only in a short capture that missed the data). A clean DUET_RX capture during
+> track changes is still needed to decode the now-playing frame. The DUET-vs-GA-Net **pinout**
+> facts below stay valid; **ignore any "GA-Net carries now-playing" wording** in the body.
+> Details: [notes/DUET-CAN-FirstCapture.txt](notes/DUET-CAN-FirstCapture.txt).
 
 ## Two separate buses: DUET vs GA-Net — **Verified**
 

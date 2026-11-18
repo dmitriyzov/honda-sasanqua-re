@@ -75,3 +75,20 @@ now-playing output path?
 GA CAPTURE: probe GA_BUS+ & GA_BUS- (meter voltages first; small differential swing may need both
 lines differenced in SW), 24 MS/s (IEBus is slow ~17-50 kbit/s), CD playback with track skips to
 known-different titles + markers. = the Rosetta Stone (known CD titles -> decode msg + text encoding).
+
+---- CORRECTION #2 (2026-11-18, later): it IS DUET, by physical ablation ----
+User ablation on the working stock-HU + iMID:
+  * Unplug GA_BUS (GA-Net) entirely  -> titles still work + update. => NOT GA-Net.
+  * Unplug BOTH B_CAN wires          -> titles still work. => NOT B_CAN.
+  * Unplug DUET_RX (from the HU)      -> existing title stays, but NEXT track change shows BLANK
+    title/album/artist. Re-plug -> title returns. => NOW-PLAYING IS ON DUET_RX.
+So my prior-turn "by elimination -> GA-Net" was WRONG. Root cause: I only checked DUET activity
+in the SHORT capture (concluded "handshake only") and never re-checked it in the long file; then
+decoded CAN (no metadata, correct) and wrongly inferred GA-Net.
+DUET physical layer (from DUET_RX HIGH-pulse widths): ~350 kbit/s PWM, HIGH width ~0.3-0.8us
+encodes the bit (matches the old forum capture's description) -- NOT UART.
+BUT digital.csv is UNUSABLE for the title: its DUET_TX/RX channels are idle after boot (t~41) and
+have NO activity at the track changes (71/95/112) -> that capture's "DUET" probe was not on the
+title-carrying wire / did not record the track-change bursts. Need a CLEAN capture of the exact
+DUET_RX wire (the one the ablation blanked) during track changes, with markers. Then decode PWM.
+NET: now-playing carrier = DUET_RX (Verified by ablation). Bridge target = DUET after all.
