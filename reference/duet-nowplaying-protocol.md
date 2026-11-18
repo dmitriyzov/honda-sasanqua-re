@@ -87,3 +87,12 @@ Other HU->iMID frame types seen on the same wire (all DLE/STX/ETX, same 19200 8N
 - Other headers observed (control/source, undecoded): `71 60`, `05 3a 01 f3`, `0b 32 30/40`,
   `03 3b`, `10 30`, `14 50 12`.
 Reply channel (iMID->HU) exists on the other DUET wire but was near-idle / not decoded here.
+
+## Reply channel (iMID -> HU) = ACK — **Verified** (supersedes "not decoded" note above)
+The second DUET wire (iMID -> HU) carries a single repeated byte **`0x06` (ASCII ACK)**: the
+iMID acknowledges each HU frame with one `0x06` (one per ~1.5 s status heartbeat, several during
+each now-playing burst). So the exchange is: **HU sends DLE/STX/ETX frame -> iMID replies `0x06`.**
+Bridge implication: the bridge DRIVES the HU->iMID wire with now-playing frames, so it is the
+*sender*; the iMID ACKs on its own wire. **The bridge does not need to answer anything to keep the
+link alive** (it may optionally watch for `0x06` to confirm/retransmit, but that's not required).
+This closes the "must any reply traffic be answered?" open item.
