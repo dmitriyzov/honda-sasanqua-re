@@ -1,0 +1,33 @@
+First 4-ch capture (CAN + DUET): DUET is a power-on handshake; now-playing appears to be on B_CAN
+=================================================================================================
+2026-11-18. Source: user capture digital.csv (Saleae SL2 transition export, 4 ch, ~65 s).
+Channels: CAN_L, CAN_H, DUET_TX, DUET_RX. Installed OLD (2012-14) iMID. User sequence: key in ->
+car on -> next track -> source->FM -> source->CD. iMID displayed: title "The Way is the Aim",
+album "Songs of Power", artist "Imperial Age". User noted DUET TX/RX did NOT change on song/source.
+
+TRANSITION COUNTS: CAN_L 410 (negligible), CAN_H 287,414, DUET_TX 95,739, DUET_RX 60,152.
+TIMELINE (per-second transitions):
+  t=0-12 : quiet (pre power-on)
+  t=12-16: DUET_TX + DUET_RX BURST (~24k/s), CAN mostly quiet  = DUET POWER-ON HANDSHAKE
+  t=16   : crossover (DUET down, CAN_H up)
+  t=17-65: CAN_H CONTINUOUS (~5.5-6.4k/s); DUET_TX/RX DEAD SILENT (0)
+User's source/track changes were in t=17-65 (DUET silent, CAN active).
+
+FINDING (Verified from the trace): DUET = a ONE-TIME ~4 s POWER-ON HANDSHAKE, then idle; it does
+NOT carry the dynamic now-playing. CAN_L barely registered (low-speed/fault-tolerant B-CAN; single-
+ended threshold misses CAN_L's swing -> use CAN_H).
+
+HYPOTHESIS (Inferred, pending marker confirmation): the OLD iMID's now-playing comes over B_CAN,
+not DUET. If true, major simplification:
+  * The B_CAN -> DUET bridge may be UNNECESSARY.
+  * CarPlay "Apps" fix becomes HU-SIDE ONLY: make CarPlay emit as a TEXT source on B_CAN (2-byte
+    sub-CPU patch + WinCE now-playing bridge, see DESIGN-CarPlay-to-iMID.txt) -> the iMID already
+    shows B_CAN now-playing -> no ESP32, no DUET decode.
+CAVEATS: B_CAN is continuously busy (vehicle traffic) -> can't isolate now-playing without MARKERS.
+Also confirm the iMID title actually UPDATED on next-track (vs stale). This is the INSTALLED old
+iMID; result may differ if the HDCC is injecting on B_CAN vs the HU doing it -- to disentangle.
+
+NEXT CAPTURE (confirm + isolate): add SL2 CAN Analyzer on CAN_H (125 kbit/s), export DECODED frames
+(ID+bytes). Play a track, SKIP to a track with a DIFFERENT known title, MARK the skip; repeat 2-3x.
+The CAN ID whose bytes change at every marker = the now-playing frame -> map title/artist/album.
+Keep DUET probed (t=12-16 handshake still worth decoding = likely the "HU present" handshake).
