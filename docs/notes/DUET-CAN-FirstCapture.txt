@@ -105,3 +105,12 @@ no known-content change yet to anchor framing.
 NEXT: capture must SPAN A TRACK CHANGE (title burst on DUET_RX at the skip). Analyzer keeps cutting
 captures short around key-on -> use Logic 1 for clone stability, solid ground, laptop on battery;
 start a ~15s capture and press next-track mid-capture. Then decode (19200 baud, known title = crib).
+
+---- DUET NOW-PLAYING DECODED (2026-11-18) ----
+great-duet-capture.csv (track changes: "The Legacy of Atlantis" -> "Gnosis" -> "Windborn";
+album "Songs of Power"; artist "Imperial Age") fully decoded. DUET now-playing =
+19,200-baud 8N1 async serial, DLE/STX/ETX framing, PLAIN ASCII payload, type byte
+(0x41 Title / 0x40 Album / 0x42 Artist), checksum = 0x13 ^ xor(payload). All titles match the
+crib exactly. FULL SPEC: reference/duet-nowplaying-protocol.md. Bridge is now a UART formatting
+task (ESP32 @ 19200 8N1). Open: exact pad length; whether clear-frames are required; the poll/
+handshake traffic on the other DUET wire.
