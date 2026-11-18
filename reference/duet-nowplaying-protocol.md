@@ -71,3 +71,19 @@ these frames with CarPlay's title/artist/album. The hard reverse-engineering is 
 now a formatting task. Open: exact payload/pad length; whether the iMID needs the clear frames;
 the non-now-playing DUET traffic (handshake/poll on the other wire) and whether any of it must be
 answered to keep the link alive.
+
+## Related DUET frames (partial decode, 2026-11-18)
+Other HU->iMID frame types seen on the same wire (all DLE/STX/ETX, same 19200 8N1):
+- **`29 30 03 00 01 00 …` status heartbeat** — sent every ~1.5 s while the HU is connected.
+  Carries a track-index byte (steps at each track change) and an elapsed-time counter (resets
+  at each track change). Its CONTINUOUS PRESENCE is the de-facto **"HU present" signal**: the
+  iMID defers its own clock-adjust menu while receiving it (explains the two-menu behavior —
+  native iMID "menu>adjust clock" is read-only when the HU is present; HU "setup>adjust clock"
+  works). No explicit present-flag string found in an always-present capture; isolating a
+  present *bit* would need a HU-unplugged capture to diff.
+- **`0b 50 12 0a 00 00 <v6> <v7> 00 03 <ctr> 00` clock-set** — sent by the HU "setup>adjust
+  clock" flow; bytes 6/7 change as the user turns the clock (value encoding not yet mapped to
+  HH:MM — capture a KNOWN time to crack). Confirms the HU OWNS the clock.
+- Other headers observed (control/source, undecoded): `71 60`, `05 3a 01 f3`, `0b 32 30/40`,
+  `03 3b`, `10 30`, `14 50 12`.
+Reply channel (iMID->HU) exists on the other DUET wire but was near-idle / not decoded here.
