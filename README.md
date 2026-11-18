@@ -19,7 +19,7 @@ trying to do, not by what we happened to look at.
 | Area | State |
 |---|---|
 | `SwUpdate.mef` package format | **Solved.** Header, both tables of contents, all four checksums |
-| Update process / version gating | **Solved.** No version gate exists; same-version reflash is accepted |
+| Update process / version gating | **Solved.** Two gates — the `Diag.exe` prompt rejects a same-version package (`AppVersion SameError`), so bump `VER` to deploy (`tools/mef/mef_bump_version.py`); the `LoadingApp.exe` installer has no version check. [docs/14-update-detection.md](docs/14-update-detection.md) |
 | Dropping sections from a package | **Verified.** Absent keys are zeroed, not errors |
 | Backup-camera exit delay | **Located.** 300 ms literal, patched and verified; on-car behaviour confirmed |
 | Micon (main↔sub-CPU) message IDs | **Mapped.** 21 camera messages by wire ID |
