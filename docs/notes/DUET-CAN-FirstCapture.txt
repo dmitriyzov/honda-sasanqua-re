@@ -92,3 +92,16 @@ have NO activity at the track changes (71/95/112) -> that capture's "DUET" probe
 title-carrying wire / did not record the track-change bursts. Need a CLEAN capture of the exact
 DUET_RX wire (the one the ablation blanked) during track changes, with markers. Then decode PWM.
 NET: now-playing carrier = DUET_RX (Verified by ablation). Bridge target = DUET after all.
+
+---- DUET PHYSICAL LAYER = ~19200-baud ASYNC SERIAL (2026-11-18) ----
+Clean DUET-only captures (digital.csv == Good-duet-capture.csv, identical ~3s steady-state,
+"Call of the Towers" already displayed) show DUET is an ASYNC SERIAL link: base bit ~52us
+(~19200 baud), idle HIGH. It is NOT the ~350 kbit/s PWM (that description came from a different
+unit's forum .logicdata). Raw widths: HIGH/LOW runs are integer multiples of ~52us.
+Steady state: DUET_TX busy (status/poll frames, non-text), DUET_RX near-idle (repeated 0x60/0x7E
+keep-alive). NO title text decodes in steady state -> the TITLE IS SENT ON CHANGE ONLY (consistent
+with the ablation: unplugging DUET_RX blanks only the NEXT/new title). 8N1 vs parity still open;
+no known-content change yet to anchor framing.
+NEXT: capture must SPAN A TRACK CHANGE (title burst on DUET_RX at the skip). Analyzer keeps cutting
+captures short around key-on -> use Logic 1 for clone stability, solid ground, laptop on battery;
+start a ~15s capture and press next-track mid-capture. Then decode (19200 baud, known title = crib).
