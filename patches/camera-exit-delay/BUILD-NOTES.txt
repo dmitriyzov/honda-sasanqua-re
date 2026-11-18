@@ -88,7 +88,7 @@ Same-length ASCII header edits, then repack:
   0x08d0  VER_STR=1.E201.58  -> VER_STR=<new>
 
 Pipeline (order matters — repack, THEN sync, THEN repack):
-  bump_to.py        stock.mef r1.mef <VER> <VER_STR>
+  mef_bump_version.py  stock.mef r1.mef --ver <VER> --ver-str <VER_STR>
   mef_drop_sections.py r1.mef r2.mef SYS_INF LDA_INF
   mef_repack.py        r2.mef r3.mef
   mef_sync_bintoc.py   r3.mef r4.mef
@@ -113,6 +113,11 @@ SwUpdate-STOCK-rollback-v0150.mef
   payload BYTE-IDENTICAL to stock (0 diffs above 0x1000); timer verifies 300 ms.
   Exists because after flashing 014F the untouched stock file (014E) would be
   refused as "AppVersion OldError". Build the rollback BEFORE flashing forward.
+
+REPRODUCIBILITY: both artifacts above rebuild bit-for-bit from stock with the
+repo tools alone (verified 2026-11-18) --
+  cam2048 -> bump 014F -> repack                          = 538e12db...
+  stock   -> bump 0150 -> drop -> repack -> sync -> repack = cebed18c...
 
 NOTE the header checksum is a useful sanity check: bumping three characters each
 by +1 moved it by exactly 3 (0xfffeb9c2 -> 0xfffeb9bf).

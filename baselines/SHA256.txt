@@ -8,3 +8,7 @@ b7730b1ed65affc6dfd9082d37ac776ca26975f1d46769575753398c271f7085  SwUpdate-cam20
 511f043097a0ebf530bfc08102647ae97f49b6013a6e947b77536b273f0de0a1  analysis/MEF_sections/LDA_INF_loadingapp.bin
 bfb8a3063820bb7672186300a0fa005205e025f4edf65ff1abfe08e52485f8ff  MEF_extracted/fs/Windows/HMIManager.exe
 8d5d5d1ecf194e0e6e8c90e35fb8d1ff7a6e2d62201dcd28ff7ddd721c29db30  NK_extracted/fs/Windows/LoadingApp.exe
+
+# 2026-11-18 - deployable packages (version-bumped; see docs/14-update-detection.md)
+538e12dbaa4b2c91ce7ce634103fa7e4c351ab98f925f114ff972b9e876ef672  SwUpdate-cam2048-v014F.mef
+cebed18c08aa72f5c8fe2d9515b552e784cd20ae53f213a6b2d389c110df26be  SwUpdate-STOCK-rollback-v0150.mef

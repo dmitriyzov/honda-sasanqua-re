@@ -75,7 +75,9 @@ label on generic USB 2.0 sticks).
 ## Consequence for patch deployment
 
 To install a patched package of the same base version, bump the header version so
-it reads as newer. Same-length ASCII edits, then `mef_repack.py`:
+it reads as newer. Use `tools/mef/mef_bump_version.py` (it locates all three fields, enforces
+length preservation, and refuses a version that is not strictly higher), then
+`mef_repack.py`:
 
 | offset | stock | bumped |
 |---|---|---|
