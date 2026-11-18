@@ -56,3 +56,22 @@ DECIDER: where is the playing source? USB/BT in the iMID (=> internal) vs CarPla
 screen -> CarPlay-on-iMID would need feeding INTO the iMID's own source (emulate iPod/USB = Path 2).
 NEXT: (1) identify the source location; (2) CAPTURE GA_BUS+/-; (3) test CarPlay (iPhone on HU) and
 a real HU source (CD/FM-RDS) separately to see which the iMID displays text from and on which bus.
+
+---- SOURCE CLARIFIED (2026-11-18): now-playing is HU-fed on GA-Net (by elimination) ----
+User clarified the capture setup: the music was a CD in the ORIGINAL/STOCK HU (39100-T0A),
+NOT the iMID playing its own media; and the CarPlay HU was DISCONNECTED for this test. So this
+is the PROVEN OEM combo (stock HU CD -> iMID shows title text). That removes the "iMID-internal"
+hypothesis: the text IS coming from the HU over a bus.
+Buses from a stock HU to the iMID: DUET, B_CAN, GA-Net. We captured DUET (handshake only) and
+B_CAN (no song metadata). => BY ELIMINATION the now-playing TEXT is on GA-NET (GA_BUS+/-), the
+one data path not yet captured. User capturing GA next.
+This also resolves the earlier bench puzzle: the stock HU wouldn't play on the bench (missing
+MICU/security handshake) but works in-car -- which is this setup.
+STRATEGY PIVOT: the bus to target is GA-NET (= Honda IEBus, documented + existing decoders), NOT
+DUET. And the CarPlay HU firmware ALSO has GA-Net (MiconMsg_GaNet*), so it may already emit
+now-playing on GA-Net to this iMID -> the CarPlay fix could be HU-side only (CarPlay as a text
+source), no external bridge. Central open question now: does RN_GADISP / the sub-CPU have a GA-Net
+now-playing output path?
+GA CAPTURE: probe GA_BUS+ & GA_BUS- (meter voltages first; small differential swing may need both
+lines differenced in SW), 24 MS/s (IEBus is slow ~17-50 kbit/s), CD playback with track skips to
+known-different titles + markers. = the Rosetta Stone (known CD titles -> decode msg + text encoding).

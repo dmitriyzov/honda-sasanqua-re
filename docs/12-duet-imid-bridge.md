@@ -2,8 +2,9 @@
 
 **Goal.** Get CarPlay "Now Playing" text onto the user's *installed* 2012–14 iMID. That
 iMID is kept because it hosts the front-camera video input (used for tight-space parking);
-the newer B_CAN iMID can't take that video. The 2015–16 CarPlay head unit speaks **B_CAN**,
-not DUET, while the old iMID is fed over **DUET** — so a translator sits between them.
+the newer B_CAN iMID can't take that video. The 2015–16 CarPlay head unit speaks **B_CAN**;
+the old iMID receives now-playing over **GA-Net** (Honda IEBus — see the correction below),
+*not* DUET — so a translator may sit between them.
 
 Source notes: [notes/DUET-Bridge-Option.txt](notes/DUET-Bridge-Option.txt),
 [notes/DUET-Capture-Analysis.txt](notes/DUET-Capture-Analysis.txt),
@@ -13,6 +14,15 @@ Pinout table: [../reference/duet-pinout.csv](../reference/duet-pinout.csv).
 
 Confidence markers follow the repo convention (**Verified** / **Inferred** / **Open**).
 
+> **MAJOR CORRECTION (2026-11-18, from an in-car capture).** Earlier drafts of this doc said
+> DUET carries now-playing. A 4-channel capture of the **proven combo** — stock HU playing a
+> CD, iMID showing the title — proves otherwise: **DUET is only a power-on handshake**;
+> **B_CAN carries no song metadata** (full CRC-valid decode, 38 IDs, none track the songs, no
+> ASCII anywhere); and by elimination **now-playing rides GA-Net (`GA_BUS±`)** — a GA_BUS
+> capture is pending to confirm. See
+> [notes/DUET-CAN-FirstCapture.txt](notes/DUET-CAN-FirstCapture.txt). Read the DUET-centric
+> framing below with this correction in mind.
+
 ## Two separate buses: DUET vs GA-Net — **Verified**
 
 An earlier working theory held that "DUET" was just another name for GA-Net/IEBus. **The
@@ -21,16 +31,19 @@ service-manual pinout refutes that.** On the iMID 32P connector, `DUET_RX` (A13)
 (A27). They are two different buses on the same connector:
 
 - **DUET** — a 3-wire, UART-like, single-ended link (`RX` + `TX` + a separate `CONT`
-  control/wake line). It is the audio-unit ↔ iMID display/data link and the **now-playing
-  text carrier**. Note: "DUET" is a Honda *harness/signal* name — it appears in **zero**
-  firmware strings (not in any WinCE binary, nor the V850 image). It is not a protocol name
-  the code uses.
-- **GA-Net** — Honda's IEBus (the differential `GA_BUS±` pair, ~17–18 kbit/s), the
-  inter-unit *command* bus. The HU firmware's `MiconMsg_GaNet*` classes are this bus.
+  control/wake line). **CORRECTED (Verified by capture):** it is a **power-on handshake, not
+  the now-playing carrier** — in a 4-channel in-car capture DUET bursts only at key-on (~4 s)
+  then stays silent through playback and every track change. The earlier "DUET = song info"
+  read (a third-party write-up) is disproven. Note: "DUET" appears in **zero** firmware
+  strings — a harness/signal name, not a protocol the code uses.
+- **GA-Net** — Honda's IEBus (the differential `GA_BUS±` pair, ~17–50 kbit/s). **This is the
+  now-playing carrier** (Inferred by elimination, pending a GA_BUS capture): with DUET and
+  B_CAN both ruled out by capture, GA-Net is the only remaining HU↔iMID data path. The HU
+  firmware's `MiconMsg_GaNet*` classes (data / status / key-cmd / slave) are this bus.
 
-The bridge's text target is **DUET**, not GA-Net. The two-bus split and the pin assignments
-are Verified from the official Honda SM pinout. DUET's internal **framing is Open**
-(not yet captured or decoded).
+**The text target is GA-Net, not DUET.** The two-bus split and pin assignments are Verified
+from the official Honda SM pinout. GA-Net = IEBus is documented and has existing decoders —
+more tractable than the proprietary DUET we'd feared. GA-Net framing is **Open** (capture pending).
 
 ## DUET physical model — **Inferred** (pending capture)
 
