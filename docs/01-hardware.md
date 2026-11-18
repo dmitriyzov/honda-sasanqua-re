@@ -1,7 +1,8 @@
 # Hardware
 
-Source notes: [notes/StockRadio-Hardware-IDs.txt](notes/StockRadio-Hardware-IDs.txt),
-[notes/DUET-Bridge-Option.txt](notes/DUET-Bridge-Option.txt)
+This document covers the 2015–16 CarPlay **head unit**. The stock 39100-T0A radio, the
+2012–14 iMID internals, and the DUET bus live in the sibling repo
+[honda-imid-duet-re](https://github.com/dmitriyzov/honda-imid-duet-re).
 
 ## The head unit
 
@@ -48,26 +49,11 @@ is not a hard requirement for the camera path.
   inconclusive. The likeliest explanation is a **unit-level depopulation** of the video decoder
   (connector present, decoder not fitted), not a firmware-disabled feature. Either way the user
   keeps the 2012–14 iMID, whose video input works and hosts the front camera.
-- **iMID internals (Reported for 9th-gen Accord; Inferred for CR-V):** the iMID is a **Johnson
-  Controls** unit — a Renesas **SH7761 (SH-4, 400 MHz)** on **QNX**, ETFS filesystem, Adobe
-  Flash + XML GUI (not WinCE, not a tiny MCU). Its firmware is obtainable via the Honda **HFL
-  updater** (local cache `C:\JohnsonControlsIncBRT\UpdatePackages`). Details and caveats:
-  [12-duet-imid-bridge.md](12-duet-imid-bridge.md), [notes/iMID-JCI-QNX-Findings.txt](notes/iMID-JCI-QNX-Findings.txt).
-- The head unit has **zero DUET support** (Verified: no DUET strings in any WinCE binary or the
-  V850 image). It emits B_CAN for the cluster. See [12-duet-imid-bridge.md](12-duet-imid-bridge.md).
-- Stock screenless radio 39100-T0A: Panasonic `MN103SH40` host + **NEC/Renesas `V850ES/SJ3`**
-  sub-micon (the DUET/GA-Net controller, 1 MB flash) — the DUET dump target. See
-  [notes/StockRadio-Hardware-IDs.txt](notes/StockRadio-Hardware-IDs.txt).
+- The head unit has **zero DUET support** (Verified: no DUET strings in any WinCE binary or
+  the V850 image). It emits **B_CAN** for the cluster. The 2012–14 iMID the user keeps takes
+  now-playing over DUET, so a bridge sits between — that side is the sibling repo's subject.
 
-## Buses to the old (2012–14) iMID — DUET vs GA-Net
-
-Two **separate** buses on the iMID 32P connector (Verified from the SM pinout), easy to
-conflate:
-
-| Bus | Pins | What it is |
-|---|---|---|
-| **DUET** | `DUET_RX`/`DUET_TX` + `DUET_CONT` | 3-wire single-ended audio-unit↔iMID link; the **now-playing** carrier. Not a firmware protocol name (zero strings). |
-| **GA-Net** | `GA_BUS+` / `GA_BUS−` (differential) | Honda IEBus, the inter-unit **command** bus (`MiconMsg_GaNet*`). |
-
-`DUET_CONT` is a wake/enable (tie to ACC to enable). Full pinout and the bridge plan:
-[12-duet-imid-bridge.md](12-duet-imid-bridge.md), [../reference/duet-pinout.csv](../reference/duet-pinout.csv).
+**The iMID itself, the stock 39100-T0A radio, and the DUET/GA-Net buses** are documented in
+[honda-imid-duet-re](https://github.com/dmitriyzov/honda-imid-duet-re) (iMID = JCI SH7761 /
+QNX; stock radio = Panasonic MN103SH40 + V850ES/SJ3; DUET decoded). They are not head-unit
+hardware, so they no longer live here.

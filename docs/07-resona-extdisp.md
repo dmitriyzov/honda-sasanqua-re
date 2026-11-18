@@ -28,7 +28,8 @@ Supporting tables: `reference/AV-AudioSource-ID-Table.txt`,
 - The 2015–16 iMID has **no usable video input** — depopulated board variant, not a
   firmware-disabled feature. Do not pursue.
 - The head unit has **zero DUET support**. An external ESP32 B-CAN → DUET converter is the
-  "have both" path; see [notes/DUET-Bridge-Option.txt](notes/DUET-Bridge-Option.txt).
+  "have both" path for the 2012–14 iMID; that bridge and the decoded DUET protocol are in the
+  sibling repo [honda-imid-duet-re](https://github.com/dmitriyzov/honda-imid-duet-re).
 
 ## Risks noted
 

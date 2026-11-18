@@ -704,7 +704,7 @@ From decompiling LoadingApp.exe's update classes:
 
 DUET bridge option for the INSTALLED 2012-14 iMID (2026-11-11)
 --------------------------------------------------------------
-Full detail: analysis/DUET-Bridge-Option.txt.
+Full detail: honda-imid-duet-re/docs/notes/DUET-Bridge-Option.txt.
   * The HU has ZERO DUET support (verified: no DUET strings in any WinCE binary or the V850
     image), so native DUET output is not possible.
   * The 2015-16 iMID has no usable video input — user bench-tested: pins exist but unlabeled,
@@ -732,7 +732,7 @@ screen, which enables a second path:
   * So front camera on the HU screen is firmware-supported + config-driven. Needs: a 2015-16
     B_CAN iMID (native Now Playing), confirming the HU physically accepts the front camera input,
     and setting camera config. Avoids DUET entirely.
-Full detail + path comparison: analysis/DUET-Bridge-Option.txt.
+Full detail + path comparison: honda-imid-duet-re/docs/notes/DUET-Bridge-Option.txt.
 
 Why the HU firmware "has" the front camera (2026-11-11)
 ------------------------------------------------------
@@ -779,7 +779,7 @@ From the old iMID pinout (IMID_13.pdf) + a Russian iMID write-up + the forum cap
     our earlier read. ~350 kbit/s PWM character stands, role = handshake/init.
 => Bridge target for "now playing" is the DUET (audio-comm) line. Decoding needs a capture of
    DUET during playback with KNOWN track text (user's own old radio<->old iMID bench; wake via
-   GA_SYS_ON). Detail: analysis/DUET-Bridge-Option.txt, analysis/DUET-Capture-Analysis.txt.
+   GA_SYS_ON). Detail: honda-imid-duet-re/docs/notes/DUET-Bridge-Option.txt, honda-imid-duet-re/docs/notes/DUET-Capture-Analysis.txt.
 
 ================================================================================
 2026-11-12  CarPlay "additional screen" / instrument-cluster feature — NOT in this build
@@ -819,7 +819,7 @@ re-chase a native CarPlay-additional-screen shortcut.
 2026-11-12  iMID 32P pinout obtained + camera-pin correction + DUET is 3-wire
 ================================================================================
 User provided the Honda service-manual "Multi-information Display Unit Connector A (32P)"
-tables (with/without navigation). Full pinout now in analysis/DUET-Bridge-Option.txt.
+tables (with/without navigation). Full pinout now in honda-imid-duet-re/docs/notes/DUET-Bridge-Option.txt.
 Key points:
  - DUET = 3 wires + BIDIRECTIONAL: A13 DUET_RX (RED, radio->iMID, capture target),
    A29 DUET_TX (GRN, iMID->radio), A30 DUET_CONT (LT GRN, control). Forum capture ch0

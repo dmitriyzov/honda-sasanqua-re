@@ -25,9 +25,8 @@ trying to do, not by what we happened to look at.
 | Micon (main↔sub-CPU) message IDs | **Mapped.** 21 camera messages by wire ID |
 | V850 sub-CPU image layout | **Partly mapped.** RX/TX tables found; `callt` prologues still obstruct xrefs |
 | `BACK_LT` → `CAMERA_VCC` trace | **Open.** Both ends located, wire between them not traced |
-| DUET now-playing protocol | **DECODED.** 19,200 8N1 ASCII, DLE/STX/ETX, type byte (title/album/artist), checksum `0x13^xor(payload)` — [reference/duet-nowplaying-protocol.md](reference/duet-nowplaying-protocol.md) |
-| Which bus carries now-playing | **Verified by ablation.** It's **DUET** (GA-Net and B_CAN disconnect with titles still working; unplugging DUET blanks them) |
-| CarPlay → old-iMID bridge | **Path clear.** ESP32 UART @ 19,200 8N1 emits the decoded DUET frames with CarPlay's title/artist/album — a formatting task now |
+| CarPlay now-playing → this HU's B_CAN output | The HU already emits now-playing on B_CAN; CarPlay is made to appear there as "iPod" via a 2-byte sub-CPU patch — [docs/07-resona-extdisp.md](docs/07-resona-extdisp.md) |
+| DUET / 2012–14 iMID / stock-radio work | **Moved to the sibling repo** [honda-imid-duet-re](https://github.com/dmitriyzov/honda-imid-duet-re) — the DUET now-playing protocol is decoded there. This HU has zero DUET support of its own |
 
 ## Hardware
 
@@ -60,3 +59,10 @@ The SD-card side of this platform was opened up by **Evan Horsley (@evy0311)** �
 [honda-sd-card-tools](https://github.com/evy0311/honda-sd-card-tools) and
 [the flash-dump write-up](https://evanhorsley.com/blog/2026/10/26/dumping-the-civic-headunits-internal-flash/).
 This repo covers the update-package and firmware-internals side and tries not to duplicate that work.
+
+## Related
+
+- **[honda-imid-duet-re](https://github.com/dmitriyzov/honda-imid-duet-re)** — the DUET
+  link, the 2012–14 iMID (JCI SH7761 / QNX), and the stock 39100-T0A radio. The
+  CarPlay→iMID bridge forwards this HU's B_CAN now-playing onto DUET; the two repos meet
+  at that one seam.
