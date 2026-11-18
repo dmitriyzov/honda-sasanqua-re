@@ -103,3 +103,35 @@ log of an AFTERMARKET DUDU Android unit (UIS7870) + a Ruizhicheng "CanBox" (prot
 (BentianAirRecei) + mileage; no OEM iMID now-playing/clock frames. Confirms 2015 CR-V data rides
 CAN + a CanBox decodes it, but adds no OEM iMID internals. (Dudu-auto thread itself: JS-rendered,
 not yet fetched -- awaiting user paste.)
+
+---- HDS ACQUISITION + iMID PRESENCE-HANDSHAKE (2026-11-17, user-supplied forum notes) ----
+HDS ACQUISITION (concrete): Honda account -> Honda download manager -> check updates -> select
+HDS -> $10 / 24-hour pass. Slow (~5 hr) download. Honda's own techinfo distribution. This is the
+path to HDS + its cached JCI update packages (UpdatePackages) = the firmware, without chip work.
+
+iMID PRESENCE HANDSHAKE (the key behavioral concept; plausible, not yet verified in our binary):
+  Per a dudu-auto feature-request post, the iMID behaves by a bus "OEM head unit present" flag:
+    * FLAG PRESENT  -> iMID DEFERS clock + media to the head unit AND LOCKS its own manual clock
+      menu (steering-wheel MENU/SOURCE).
+    * FLAG ABSENT   -> iMID runs STANDALONE: manual clock works; doesn't expect external now-playing.
+  => REQUIREMENT FOR THE BRIDGE: to get the old iMID to ACCEPT injected now-playing, the bridge must
+     assert "OEM HU present" with the correct handshake, not just send now-playing frames. Likely a
+     DUET analog -> explains why the Metra HDCC needed DUET_CONT tied to ACC (presence handshake).
+  Our check: grep of HU firmware (MiconMsgLib/CANMsgLib + strings) for a named present/navi/standalone
+  flag found NOTHING -> not confirmed, not refuted; may live in the GA-Net status/slave classes
+  (GaNetSlaveInfo/GaNetStatusInfo/RequestGaNetStatus) or the sub-CPU GADISP B_CAN emission.
+
+ERA-SPECIFIC FRAMES: 2012-14 vs 2015-16 B-CAN frames reportedly differ in IDs, payloads, AND
+checksums (time-sync + media metadata). An aftermarket Raise CANBUS box fails on a 2015-16 iMID
+because it broadcasts pre-facelift (2012-14) frames the facelift iMID rejects. Takeaway: emulate the
+TARGET generation's frames exactly.
+
+SHARPENS THE COMPARE-AND-MODIFY DREAM: the user's CarPlay HU is itself a 2015-16 facelift unit, so it
+already emits facelift B-CAN now-playing (our traced RN_GADISP -> sub-CPU -> B_CAN). A 2015-16 iMID
+accepts those natively (OEM pairing). => old iMID HARDWARE (video) running FACELIFT firmware would
+accept the HU's B-CAN now-playing DIRECTLY -- no bridge, no DUET. Gated on: same flashable platform,
+part-number compat not bricking, facelift fw driving the old board's video path.
+
+GRAIN OF SALT: the dudu post is an aftermarket-vendor feature request, LLM-polished; "Honda Connect/
+Android" is EU-market framing (the US CR-V HU is WinCE). Treat specific frame/flag claims as leads,
+not facts. Bankable: (a) HDS obtainable $10/24h; (b) the presence-handshake behavior (testable).
