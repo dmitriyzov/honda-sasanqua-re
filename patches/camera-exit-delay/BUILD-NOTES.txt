@@ -74,3 +74,45 @@ SAFETY NOTES
 -------------
 Stable power for the whole flash (~197 MiB). Do not interrupt it. Keep an auto-dismiss on the
 camera - do not set an absurd delay. This is a reversing aid; test deliberately.
+
+================================================================================
+2026-11-18 — VERSION-BUMPED BUILDS (required: see docs/14-update-detection.md)
+================================================================================
+Diag.exe refuses to show the update prompt for a package whose version equals the
+installed one ("AppVersion SameError"). Every deployable package must therefore
+declare a VER strictly higher than what the HU currently reports.
+
+Same-length ASCII header edits, then repack:
+  0x02c4  1.E201.58          -> <new VER_STR>      (binary-header display copy)
+  0x08c6  VER=014E           -> VER=<new>
+  0x08d0  VER_STR=1.E201.58  -> VER_STR=<new>
+
+Pipeline (order matters — repack, THEN sync, THEN repack):
+  bump_to.py        stock.mef r1.mef <VER> <VER_STR>
+  mef_drop_sections.py r1.mef r2.mef SYS_INF LDA_INF
+  mef_repack.py        r2.mef r3.mef
+  mef_sync_bintoc.py   r3.mef r4.mef
+  mef_repack.py        r4.mef final.mef
+
+--- Artifact 1: the patch ------------------------------------------------------
+SwUpdate-cam2048-v014F.mef
+  sha256 538e12dbaa4b2c91ce7ce634103fa7e4c351ab98f925f114ff972b9e876ef672
+  210,535,935 bytes   VER=014F / 1.E201.59
+  sections: NAVI, SSI, DATA x3   (SYS + LDA dropped)
+  142 bytes differ from stock; only TWO in payload:
+    0x0323ac40  4b -> 08   mov #75,r5 -> mov #8,r5
+    0x0323ac48  08 -> 18   shll2 r5   -> shll8 r5     = 2048 ms
+  raw: stock `0f 89 23 d3 4b e5 00 e6 83 64 32 63 08 45`
+       new   `0f 89 23 d3 08 e5 00 e6 83 64 32 63 18 45`
+
+--- Artifact 2: the rollback ---------------------------------------------------
+SwUpdate-STOCK-rollback-v0150.mef
+  sha256 cebed18c08aa72f5c8fe2d9515b552e784cd20ae53f213a6b2d389c110df26be
+  210,535,935 bytes   VER=0150 / 1.E201.60
+  sections: NAVI, SSI, DATA x3   (SYS + LDA dropped)
+  payload BYTE-IDENTICAL to stock (0 diffs above 0x1000); timer verifies 300 ms.
+  Exists because after flashing 014F the untouched stock file (014E) would be
+  refused as "AppVersion OldError". Build the rollback BEFORE flashing forward.
+
+NOTE the header checksum is a useful sanity check: bumping three characters each
+by +1 moved it by exactly 3 (0xfffeb9c2 -> 0xfffeb9bf).
