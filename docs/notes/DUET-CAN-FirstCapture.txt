@@ -31,3 +31,28 @@ NEXT CAPTURE (confirm + isolate): add SL2 CAN Analyzer on CAN_H (125 kbit/s), ex
 (ID+bytes). Play a track, SKIP to a track with a DIFFERENT known title, MARK the skip; repeat 2-3x.
 The CAN ID whose bytes change at every marker = the now-playing frame -> map title/artist/album.
 Keep DUET probed (t=12-16 handshake still worth decoding = likely the "HU present" handshake).
+
+---- FULL CAN DECODE (2026-11-18): metadata is NOT on B_CAN either ----
+Decoded CAN_H from the 2nd capture (digital.csv, 137s; events: key-on 41s title "Call of the
+Towers", next@71 "And I Shall Find My Ho[me]", next@95 "Death Guard (live)", next@112 "Demons...").
+Method: glitch-filter (<4us runs) -> 8.00us bit (125 kbit/s) -> on-the-fly destuff -> parse ->
+CRC-15 validate. Tooling note: single-ended CAN_H is clean enough; idle=recessive=HIGH (no invert).
+RESULT: 13,033 / 13,037 frames CRC-VALID (decoder is correct). 38 unique IDs, 29-bit EXTENDED.
+FINDINGS (Verified):
+  * NO frame carries ASCII text (checked single-frame, multi-frame per-ID concat, UTF-16).
+  * NO CAN ID changes at the track-change moments (71/95/112s). Nearly ALL 38 IDs have a STATIC
+    payload for the entire 137s; the only one that changed (0x12f85450) changed at 66s & 96s only.
+  * => the song TITLE/ARTIST are NOT on B_CAN, and (from the timeline) NOT on DUET (handshake only).
+  * Side note: almost all IDs static -> a very quiet bus (parked/ACC, or a limited HU<->iMID/HDCC
+    sub-bus); IDs look like 0x12f8xxxx / 0xef8xxxx / 0xaf8xxxx / 0x1610ffxx.
+WALKS BACK the prior-turn hypothesis "now-playing is on B_CAN" -- disproven by this decode.
+LIKELY EXPLANATIONS:
+  (a) INTERNAL to the iMID: music from a source the iMID OWNS (USB/BT/iPod plugged into the iMID)
+      -> title generated internally, nothing on any bus. Fits the all-quiet data.
+  (b) On GA-NET (GA_BUS+/-): the one iMID data path NOT captured (we probed B_CAN + DUET only).
+      MiconMsg_GaNet* carry data/status -> metadata could ride GA-Net.
+DECIDER: where is the playing source? USB/BT in the iMID (=> internal) vs CarPlay/USB on the HU
+(=> must be on a bus, GA-Net prime suspect). If iMID-internal, a CAN/DUET inject can't feed that
+screen -> CarPlay-on-iMID would need feeding INTO the iMID's own source (emulate iPod/USB = Path 2).
+NEXT: (1) identify the source location; (2) CAPTURE GA_BUS+/-; (3) test CarPlay (iPhone on HU) and
+a real HU source (CD/FM-RDS) separately to see which the iMID displays text from and on which bus.
