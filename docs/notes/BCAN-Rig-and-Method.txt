@@ -24,8 +24,11 @@ essentially AT the analyzer threshold (that is why we catch a 1-bit sliver at th
 deepest instant of each dominant excursion rather than nothing at all). We do not
 need a different threshold -- we need to move the signal down relative to it.
 
-FIX (a): 3:1 RESISTIVE DIVIDER -- free, two resistors, works with this analyzer
-------------------------------------------------------------------------------
+FIX (a): 3:1 RESISTIVE DIVIDER -- two resistors, works with this analyzer
+-------------------------------------------------------------------------
+(Originally written up as "zero-cost". That was wrong: the resistors were never in
+hand, so this costs a parts order like everything else. Corrected -- and it is why
+FIX (b) was chosen instead.)
                  10k
   CAN_L  o------[===]------+------o  analyzer channel (probe here)
                           |
@@ -56,12 +59,59 @@ FIX (a): 3:1 RESISTIVE DIVIDER -- free, two resistors, works with this analyzer
   if the fixed pair is marginal: start at mid-rotation and adjust until the decoder
   reports a healthy longest-dominant-run (>= 3 bits) and a high CRC-valid count.
 
-FIX (b): CAN transceiver breakout (SN65HVD230 / MCP2551), probe RXD, TXD idle high.
-FIX (c): CANable / candleLight USB-CAN dongle with SavvyCAN or can-utils.
-  (b) and (c) remain the robust options and are worth ordering anyway; (a) is what
-  can be tried today. DOES NOT WORK: OBDeleven or any OBD-II app dongle -- closed
-  app, no raw-CAN monitor, and the OBD port reaches diagnostic CAN behind the
-  gateway, not the HU's B_CAN segment.
+FIX (b) -- CHOSEN 2026-11-25: SN65HVD230 CAN transceiver breakout (~$3)
+-----------------------------------------------------------------------
+Picked over the divider because the divider's resistors were never actually in hand,
+so both options cost a parts order -- and at equal cost the transceiver wins
+outright: clean 0/3.3 V logic and ~100% CRC, instead of the divider's calculated
++-0.25 V of threshold headroom.
+
+  !! Use the SN65HVD230 specifically -- NOT MCP2551 or TJA1050. Those are 5 V-logic
+     parts whose RXD swings to 5 V, which over-drives both an ESP32 GPIO (3.3 V) and
+     the FX2 clone's 3.3 V input. The SN65HVD230 is the 3.3 V-logic member of the
+     family and is the right part for both this capture and the eventual bridge.
+
+  Wiring (listen-only):
+     CAN_H (HU connector) --> CANH          D / TXD --> 3.3 V via 1k-10k resistor
+     CAN_L (HU connector) --> CANL          R / RXD --> analyzer channel
+     chassis ground       --> GND           Rs      --> GND
+     3.3 V supply         --> VCC
+  Then decode with:  can_decode.py <capture.csv> --chan <RXD column>
+  RXD follows the bus logically (recessive HIGH, dominant LOW), so NO --invert.
+
+  Three gotchas, all confirmed against the TI datasheet (SLOS346):
+   1. TIE D (TXD) HIGH THROUGH 1k-10k -- DO NOT LEAVE IT FLOATING. The driver truth
+      table does list an open D as recessive, but TI warns the internal pull-up/
+      pull-down biasing on floating pins is weak and explicitly recommends an
+      external 1k-10k resistor "to bias the state of the pin more strongly against
+      noise during transient events". A transceiver that glitches DOMINANT on a live
+      car bus jams the entire segment. This is the only step here with real risk.
+   2. Rs (pin 8) TO GND = high-speed mode (datasheet: V(Rs) < 1.2 V; older revisions
+      say 1 V). A 10k-100k pull-down instead selects slope-control mode, which adds
+      up to 870 ns propagation delay -- harmless at 8 us/bit but pointless.
+   3. DESOLDER THE ONBOARD 120 OHM TERMINATION. These breakouts ship with it fitted
+      as an SMD part (removable with an iron). The car's B_CAN is already terminated
+      at both ends; a third 120 ohm takes the effective impedance from 60 to 40 ohm.
+      Probably survivable at 125 kbit/s, but there is no upside on a live vehicle bus.
+
+  REUSE BY THE ESP32 BRIDGE (answers "can the ESP32 do CAN on bare GPIO?" -- NO):
+  the ESP32 has a built-in CAN *controller* (TWAI: framing, stuffing, CRC, ACK,
+  arbitration) but only brings out single-ended TX/RX logic. The differential
+  physical layer ALWAYS needs an external transceiver, so the same SN65HVD230 is a
+  required bridge component. For the bridge use TWAI_MODE_LISTEN_ONLY: it sends
+  neither ACKs nor error frames, so a read-only bridge physically cannot disturb the
+  car's bus. CAVEAT: that reuse is CONDITIONAL on this investigation succeeding. If
+  the crib hunt finds no text on B_CAN, the bridge takes its metadata from the
+  patched HU by another path and needs no CAN hardware at all. Buy the transceiver
+  for the capture; the bridge reuse is a bonus, not the justification.
+
+FIX (c): CANable / candleLight USB-CAN dongle with SavvyCAN or can-utils (~$15-30).
+  Lowest analog risk, logs decoded timestamped frames directly, but costs more and
+  can_decode.py does not read candump/SavvyCAN output yet (a small addition if the
+  dongle route is taken).
+  DOES NOT WORK: OBDeleven or any OBD-II app dongle -- closed app, no raw-CAN
+  monitor, and the OBD port reaches diagnostic CAN behind the gateway, not the HU's
+  B_CAN segment.
 
 WHY THE BENCH IS NOT AN OPTION (attempt 1, re-confirmed)
 --------------------------------------------------------

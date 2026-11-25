@@ -29,8 +29,12 @@ PHYSICAL LAYER / WIRING
            CAN_L --[10k]--+--[33k]-- GND(chassis) , probe the junction.
            Scales 2.5V/1.5V to 1.92V/1.15V, which straddles a 1.4-1.65V threshold
            with >=0.25V margin each side. Loads the bus with ~60 uA (harmless).
-       (b) CAN transceiver breakout (SN65HVD230 / MCP2551), probe its RXD, leave
-           TXD idle-high so you only listen.
+       (b) CHOSEN: SN65HVD230 transceiver breakout (~$3), probe its RXD. Use the
+           SN65HVD230, NOT MCP2551/TJA1050 -- those are 5 V-logic parts whose RXD
+           over-drives a 3.3 V analyzer input and an ESP32 GPIO. Tie D/TXD high
+           through 1k-10k (a FLOATING D can glitch dominant and jam the car bus),
+           Rs to GND, and desolder the board's 120 ohm termination (the car bus is
+           already terminated). RXD needs no --invert.
        (c) USB-CAN dongle (CANable / candleLight) with SavvyCAN or can-utils.
 
 METHOD
