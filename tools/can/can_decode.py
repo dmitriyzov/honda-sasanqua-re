@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Decode a Saleae digital CSV capture of a Honda CAN line (B_CAN = 125 kbit/s).
+Decode a Saleae digital CSV capture of a Honda CAN line (B_CAN = 125 kbit/s)
+and hunt for Now-Playing text.
 
 Written for the CR-V head-unit B_CAN investigation: does the 2015-16 CarPlay HU
 emit CD/USB now-playing as text on B_CAN that a bridge could read off the wire
@@ -9,16 +10,28 @@ emit CD/USB now-playing as text on B_CAN that a bridge could read off the wire
 PHYSICAL LAYER / WIRING
   B_CAN is 125 kbit/s => 8.0 us per bit. The decoder assumes a SINGLE-ENDED probe
   on CAN_L with the analyzer's own threshold: idle (recessive) reads HIGH, dominant
-  reads LOW. That is how a cheap FX2/Saleae-Logic-1 clone sees CAN_L.
+  reads LOW. That is how a cheap FX2/Saleae-Logic-1 clone sees CAN_L. Use --invert
+  if you probed CAN_H (dominant swings up) or fed the line through an inverting
+  buffer.
 
-  !! A bare digital analyzer only reads CAN cleanly when the line OVER-swings. An
-     unterminated node (HU on the bench, nothing else on the bus) over-drives and
-     decodes fine. On a PROPERLY TERMINATED in-car bus the CAN_L swing is only
-     ~2.5V->1.5V and a fixed ~1.5V logic threshold clips it: you capture ~one
-     dominant sliver per frame and nothing decodes. If CRC pass-rate is ~0 and the
-     longest dominant run is 1 bit, that is the threshold problem -- NOT this tool.
-     Fix: feed the bus through a CAN transceiver (SN65HVD230 / MCP2551) and probe
-     its RXD, or use a USB-CAN dongle. Then this tool decodes the result.
+  !! A bare digital analyzer only reads CAN cleanly when the dominant level sits
+     clearly below its fixed threshold. An unterminated node (HU on the bench with
+     nothing else on the bus) over-swings and decodes fine -- but it is also
+     DEGENERATE: with no peer to ACK, the node retransmits one frame forever and
+     goes error-passive, so you capture a single repeating ID and no real traffic.
+     On a properly TERMINATED in-car bus CAN_L only swings ~2.5V -> ~1.5V, and a
+     fixed ~1.4-1.5V threshold clips it: you capture ~one 1-bit dominant sliver per
+     frame and nothing decodes.
+     The tell: "longest dominant run = 1 bit" in the PHY report below. Real frames
+     always contain multi-bit dominant runs. That is the probe, NOT this tool.
+     Fixes, cheapest first:
+       (a) 3:1 RESISTIVE DIVIDER, free-ish and works with this analyzer:
+           CAN_L --[10k]--+--[33k]-- GND(chassis) , probe the junction.
+           Scales 2.5V/1.5V to 1.92V/1.15V, which straddles a 1.4-1.65V threshold
+           with >=0.25V margin each side. Loads the bus with ~60 uA (harmless).
+       (b) CAN transceiver breakout (SN65HVD230 / MCP2551), probe its RXD, leave
+           TXD idle-high so you only listen.
+       (c) USB-CAN dongle (CANable / candleLight) with SavvyCAN or can-utils.
 
 METHOD
   1. Stream the CSV, keep only transitions of the chosen channel.
@@ -27,29 +40,47 @@ METHOD
   3. Reconstruct the bit stream by run-length: round(run_duration / bit_time) copies
      of the level. This measures each run independently, so it is immune to the
      phase drift that open-loop centre-sampling suffers over a 100+ bit frame.
+     A parallel index lets every decoded frame carry a capture timestamp.
   4. At every recessive->dominant edge (SOF candidate) de-stuff (CAN inserts a
      complementary bit after 5 identical), parse SOF/ID/control/DLC/data/CRC, and
      verify CRC-15 (poly 0x4599). Accept only CRC-valid frames; advance past EOF.
 
+FINDING THE TEXT (the point of the exercise)
+  Play a CD whose track titles you know, capture across track changes, then:
+    --crib "The Wheel"   search every ID's payload stream for known text, in ASCII
+                         and UTF-16LE, including segmented variants that drop a
+                         leading sequence/index byte from each frame.
+    --ascii              per-ID printable-text hunt + per-byte-position analysis.
+    --changes            timeline of which IDs' payloads changed and when. Correlate
+                         these timestamps with the moment you pressed NEXT TRACK:
+                         the carrying ID is the one that changes right then.
+    --dump ID            print every frame of one ID with timestamps.
+
 Usage:
-  python3 -I can_decode.py <capture.csv> [--chan N] [--bit-us 8.0] [--ascii]
-    --chan   channel column index (1 = first data column). Default: busiest.
-    --bit-us bit time in microseconds (8.0 = B_CAN 125k; 2.0 = F-CAN 500k).
-    --ascii  concatenate each ID's payloads and hunt for printable text.
+  python3 -I can_decode.py <capture.csv> [options]
+    --chan N        channel column index (1 = first data column). Default: busiest.
+    --bit-us F      bit time in microseconds (8.0 = B_CAN 125k; 2.0 = F-CAN 500k).
+    --invert        dominant is HIGH (probed CAN_H, or an inverting buffer).
+    --loose         also keep frames whose CRC fails (rescues a marginal capture;
+                    use only together with --crib, where a hit is still a hit).
+    --ascii         hunt printable text per ID.
+    --changes       show per-ID payload-change timeline.
+    --crib TEXT     search for known text (repeatable).
+    --dump ID       hex-dump all frames of one ID (hex, e.g. 12f95954).
+    --max-seconds F stop after F seconds of capture (quick looks at huge files).
 """
-import sys, bisect
+import sys
 from collections import defaultdict, Counter
 
 POLY = 0x4599
 
 
-def load_transitions(path, chan):
+def load_transitions(path, chan, invert=False, max_t=None):
     """Stream the CSV, return transition times/levels for one channel column."""
     T, L, prev = [], [], None
     with open(path) as f:
         f.readline()  # header
         for line in f:
-            # fast split: timestamp is col 0, channel data follows
             parts = line.split(',', chan + 1)
             if len(parts) <= chan:
                 continue
@@ -58,9 +89,18 @@ def load_transitions(path, chan):
                 t = float(parts[0])
             except ValueError:
                 continue
+            if max_t is not None and t > max_t:
+                break
+            if invert:
+                lv ^= 1
             if lv != prev:
                 T.append(t); L.append(lv); prev = lv
     return T, L
+
+
+def channel_names(path):
+    with open(path) as f:
+        return [h.strip() for h in f.readline().split(',')]
 
 
 def busiest_channel(path, ncols=8):
@@ -82,30 +122,51 @@ def busiest_channel(path, ncols=8):
 
 
 def deglitch_to_bits(T, L, bit, minw):
-    """Deglitch transitions and reconstruct the full bit stream by run length."""
+    """Deglitch, expand to a bit stream, and return (bits, run_bitidx, run_time).
+
+    run_bitidx[i] / run_time[i] let us map any bit index back to capture time.
+    """
     runs = []
     for i in range(len(T)):
         en = T[i + 1] if i + 1 < len(T) else T[i] + bit
-        runs.append([L[i], en - T[i]])
+        runs.append([L[i], en - T[i], T[i]])
     clean = []
-    for lv, d in runs:
+    for lv, d, t0 in runs:
         if d < minw and clean:
             clean[-1][1] += d
         elif clean and clean[-1][0] == lv:
             clean[-1][1] += d
         else:
-            clean.append([lv, d])
+            clean.append([lv, d, t0])
     merged = []
-    for lv, d in clean:
+    for lv, d, t0 in clean:
         if merged and merged[-1][0] == lv:
             merged[-1][1] += d
         else:
-            merged.append([lv, d])
+            merged.append([lv, d, t0])
     bits = bytearray()
-    for lv, d in merged:
+    run_bitidx, run_time = [], []
+    for lv, d, t0 in merged:
         k = max(1, int(round(d / bit)))
+        run_bitidx.append(len(bits)); run_time.append(t0)
         bits.extend(bytes([lv]) * k)
-    return bits
+    return bits, run_bitidx, run_time, merged
+
+
+def phy_report(bits, merged, bit):
+    """Print the physical-layer sanity check that names the clipping failure."""
+    n = len(bits)
+    dom = sum(1 for x in bits if x == 0)
+    dom_runs = [int(round(d / bit)) for lv, d, _ in merged if lv == 0]
+    longest = max(dom_runs) if dom_runs else 0
+    print(f"{n} bits ({n * bit:.1f}s), dominant {100 * dom / max(1, n):.3f}%, "
+          f"{len(dom_runs)} dominant runs, longest dominant run = {longest} bit(s)")
+    if longest <= 1:
+        print("  !! PHY FAULT: longest dominant run is 1 bit. Real CAN frames always")
+        print("     contain multi-bit dominant runs, so the probe threshold is clipping")
+        print("     a terminated bus. Add the 3:1 divider (10k/33k) or a transceiver;")
+        print("     see the header. Decoding below will be empty and that is expected.")
+    return longest
 
 
 def crc15(bits):
@@ -172,20 +233,125 @@ def frame_at(bits, i):
     return (idf, ide, dlc, data, ok, raw_end)
 
 
-def decode(bits):
+def bit_time(idx, run_bitidx, run_time, bit):
+    """Map a bit index back to a capture timestamp."""
+    import bisect
+    k = bisect.bisect_right(run_bitidx, idx) - 1
+    if k < 0:
+        return run_time[0] if run_time else 0.0
+    return run_time[k] + (idx - run_bitidx[k]) * bit
+
+
+def decode(bits, run_bitidx, run_time, bit, loose=False):
+    """Return [(t, id, ide, dlc, data)] for every CRC-valid frame.
+
+    loose=True also accepts structurally-plausible frames whose CRC fails. Those
+    are unreliable individually, but a --crib hit inside one is still a real hit,
+    so loose mode rescues a marginal capture.
+    """
     frames = []
     i, N = 1, len(bits)
     while i < N:
         if bits[i] == 0 and bits[i - 1] == 1:
             r = frame_at(bits, i)
-            if r and r[4]:
-                frames.append(r)
+            if r and (r[4] or (loose and r[2] > 0)):
+                t = bit_time(i, run_bitidx, run_time, bit)
+                frames.append((t, r[0], r[1], r[2], bytes(r[3])))
                 i = r[5] + 9     # skip CRC delim + ACK + EOF
             else:
                 i += 1
         else:
             i += 1
     return frames
+
+
+def printable(b):
+    return ''.join(chr(c) if 32 <= c < 127 else '.' for c in b)
+
+
+def seg_variants(payloads):
+    """Concatenations to search: whole frames, and with 1 or 2 leading bytes
+    dropped (Honda multi-frame text usually leads with a sequence/index byte)."""
+    return {
+        'raw': b''.join(payloads),
+        'drop1': b''.join(p[1:] for p in payloads),
+        'drop2': b''.join(p[2:] for p in payloads),
+    }
+
+
+def crib_search(byid, cribs):
+    print("\nCRIB SEARCH (known text -> which ID carries it):")
+    hit = False
+    for crib in cribs:
+        forms = [('ascii', crib.encode('latin-1', 'replace')),
+                 ('utf16le', crib.encode('utf-16-le')),
+                 ('ascii-upper', crib.upper().encode('latin-1', 'replace'))]
+        for idf, recs in sorted(byid.items(), key=lambda kv: -len(kv[1])):
+            payloads = [d for _, d in recs]
+            for vname, blob in seg_variants(payloads).items():
+                for fname, needle in forms:
+                    if len(needle) >= 3 and needle in blob:
+                        off = blob.find(needle)
+                        hit = True
+                        print(f"  HIT  crib={crib!r} as {fname} in ID {idf:08x} "
+                              f"({vname} stream) at byte {off}")
+                        lo = max(0, off - 24)
+                        print(f"       context: {printable(blob[lo:off + len(needle) + 24])}")
+        # also search the whole-capture stream, in case the ID split is wrong
+    if not hit:
+        print("  no crib hit in any ID (any of raw/drop1/drop2, ascii/utf16le)")
+    return hit
+
+
+def ascii_hunt(byid):
+    print("\nASCII hunt (per-ID payload concatenation + per-byte-position):")
+    hit_any = False
+    for idf, recs in sorted(byid.items(), key=lambda kv: -len(kv[1])):
+        payloads = [d for _, d in recs]
+        for vname, blob in seg_variants(payloads).items():
+            if len(blob) < 24:
+                continue
+            pr = sum(1 for ch in blob if 32 <= ch < 127) / len(blob)
+            if pr > 0.35:
+                hit_any = True
+                print(f"  {idf:08x} [{vname}] printable={pr:.2f}: {printable(blob[:160])}")
+        # per-byte-position printable ratio reveals a text field inside a frame
+        width = max(len(p) for p in payloads)
+        cols = []
+        for c in range(width):
+            vals = [p[c] for p in payloads if len(p) > c]
+            pr = sum(1 for v in vals if 32 <= v < 127) / max(1, len(vals))
+            cols.append(pr)
+        if any(p > 0.8 for p in cols):
+            hit_any = True
+            print(f"  {idf:08x} byte-position printable ratios: "
+                  f"{[f'{p:.2f}' for p in cols]}")
+    if not hit_any:
+        print("  (no ASCII-dense payloads)")
+
+
+def changes_report(byid, limit=12):
+    print("\nPAYLOAD-CHANGE TIMELINE (correlate with when you changed track):")
+    rows = []
+    for idf, recs in byid.items():
+        ch = []
+        prev = None
+        for t, d in recs:
+            if prev is not None and d != prev:
+                ch.append((t, prev, d))
+            prev = d
+        rows.append((len(ch), idf, ch, len(recs)))
+    rows.sort(reverse=True)
+    for nch, idf, ch, n in rows:
+        if nch == 0:
+            continue
+        print(f"  {idf:08x}  n={n} frames, {nch} changes")
+        for t, a, b in ch[:limit]:
+            print(f"      t={t:8.3f}s  {a.hex()} -> {b.hex()}   {printable(b)}")
+        if nch > limit:
+            print(f"      ... {nch - limit} more")
+    if not any(r[0] for r in rows):
+        print("  (no ID ever changed payload -- static bus, or degenerate capture)")
 
 
 def main():
@@ -195,52 +361,80 @@ def main():
     path = args[0]
     chan = None
     bit = 8.0e-6
-    ascii_hunt = False
+    do_ascii = do_changes = False
+    invert = False
+    loose = False
+    cribs = []
+    dump = None
+    max_t = None
     k = 1
     while k < len(args):
-        if args[k] == '--chan':
+        a = args[k]
+        if a == '--chan':
             chan = int(args[k + 1]); k += 2
-        elif args[k] == '--bit-us':
+        elif a == '--bit-us':
             bit = float(args[k + 1]) * 1e-6; k += 2
-        elif args[k] == '--ascii':
-            ascii_hunt = True; k += 1
+        elif a == '--ascii':
+            do_ascii = True; k += 1
+        elif a == '--changes':
+            do_changes = True; k += 1
+        elif a == '--invert':
+            invert = True; k += 1
+        elif a == '--loose':
+            loose = True; k += 1
+        elif a == '--crib':
+            cribs.append(args[k + 1]); k += 2
+        elif a == '--dump':
+            dump = int(args[k + 1], 16); k += 2
+        elif a == '--max-seconds':
+            max_t = float(args[k + 1]); k += 2
         else:
             k += 1
+    names = channel_names(path)
     if chan is None:
         chan, trans = busiest_channel(path)
-        print(f"auto channel = column {chan} (transitions per col: "
-              f"{[t for t in trans[1:]]})")
-    T, L = load_transitions(path, chan)
+        print(f"auto channel = column {chan} (transitions per col: {trans[1:]})")
+    cname = names[chan] if chan < len(names) else f'col{chan}'
+    print(f"probing column {chan} ({cname}){', INVERTED' if invert else ''}, "
+          f"bit = {bit * 1e6:.2f} us")
+    T, L = load_transitions(path, chan, invert, max_t)
     if len(T) < 4:
         print(f"channel {chan}: only {len(T)} transitions -- idle/no signal"); return
-    bits = deglitch_to_bits(T, L, bit, bit / 4)
-    dom = sum(1 for x in bits if x == 0)
-    print(f"{len(bits)} bits ({len(bits) * bit:.1f}s), dominant {100*dom/len(bits):.3f}%"
-          f"  (<0.1% + no frames below usually means the threshold is clipping a "
-          f"terminated bus -- use a CAN transceiver)")
-    frames = decode(bits)
-    ok = len(frames)
-    print(f"CRC-valid frames = {ok}  ({ok/(len(bits)*bit):.0f}/s)")
-    byid = defaultdict(lambda: [0, Counter(), Counter()])
-    for idf, ide, dlc, data, okk, _ in frames:
-        e = byid[idf]; e[0] += 1; e[1][dlc] += 1; e[2][bytes(data).hex()] += 1
+    bits, run_bitidx, run_time, merged = deglitch_to_bits(T, L, bit, bit / 4)
+    phy_report(bits, merged, bit)
+    frames = decode(bits, run_bitidx, run_time, bit, loose)
+    span = len(bits) * bit
+    label = "frames (LOOSE: CRC not enforced)" if loose else "CRC-valid frames"
+    print(f"{label} = {len(frames)}  ({len(frames) / max(span, 1e-9):.0f}/s)")
+    byid = defaultdict(list)
+    for t, idf, ide, dlc, data in frames:
+        byid[idf].append((t, data))
     print(f"distinct IDs = {len(byid)}")
-    for idf, (cnt, dlcs, datc) in sorted(byid.items(), key=lambda kv: -kv[1][0]):
+    for idf, recs in sorted(byid.items(), key=lambda kv: -len(kv[1])):
+        dlcs = Counter(len(d) for _, d in recs)
+        datc = Counter(d.hex() for _, d in recs)
         tag = 'ext' if idf > 0x7ff else 'std'
-        print(f"  {idf:08x} ({tag}) n={cnt:6d} dlc={dict(dlcs)} "
-              f"top={datc.most_common(2)}")
-    if ascii_hunt:
-        print("\nASCII hunt (per-ID payload concatenation):")
-        hit_any = False
-        for idf, (cnt, dlcs, datc) in sorted(byid.items(), key=lambda kv: -kv[1][0]):
-            cat = b''.join(bytes.fromhex(h) * c for h, c in datc.items())
-            pr = sum(1 for ch in cat if 32 <= ch < 127) / max(1, len(cat))
-            if pr > 0.35 and len(cat) > 24:
-                hit_any = True
-                s = ''.join(chr(ch) if 32 <= ch < 127 else '.' for ch in cat[:160])
-                print(f"  {idf:08x} printable={pr:.2f}: {s}")
-        if not hit_any:
-            print("  (no ASCII-dense payloads)")
+        print(f"  {idf:08x} ({tag}) n={len(recs):6d} dlc={dict(dlcs)} "
+              f"distinct={len(datc)} top={datc.most_common(2)}")
+    if byid:
+        varying = sum(1 for recs in byid.values()
+                      if len({d for _, d in recs}) > 1)
+        if len(byid) <= 5 and varying == 0:
+            print("  !! DEGENERATE CAPTURE: few IDs and not one of them ever changes its")
+            print("     payload. That is the signature of a node with NO PEER on the bus:")
+            print("     nothing ACKs its frames, so it retransmits one message forever and")
+            print("     goes error-passive. You cannot sniff an isolated CAN transmitter.")
+            print("     Capture with the HU connected to the real in-car bus instead.")
+    if dump is not None:
+        print(f"\nDUMP of ID {dump:08x}:")
+        for t, d in byid.get(dump, []):
+            print(f"  t={t:8.3f}s  {d.hex():16s}  {printable(d)}")
+    if do_changes:
+        changes_report(byid)
+    if do_ascii:
+        ascii_hunt(byid)
+    if cribs:
+        crib_search(byid, cribs)
 
 
 if __name__ == '__main__':

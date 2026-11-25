@@ -62,3 +62,15 @@ NEXT: re-capture in-car through a transceiver/dongle, CD playing, through eject 
 insert / track-change; then can_decode.py --ascii to look for the track text and
 whether any ID's payload changes with the track. Only then can we answer "is CD
 now-playing on external B_CAN?" -- attempts 1 and 2 cannot.
+
+UPDATE 2026-11-25 (later the same day)
+--------------------------------------
+Both failures were independently re-verified from the raw CSVs, and a ZERO-COST rig
+fix was found that the fix list above missed: a 3:1 resistive divider (10k + 33k) on
+CAN_L shifts the signal down into the clone analyzer's fixed threshold window with
+>=0.25 V margin on both sides for any Vth in 1.4-1.65 V. No parts to order.
+See BCAN-Rig-and-Method.txt for the divider design, the metering checklist, the
+CD-crib capture protocol with timed track changes, and the exact decoder commands.
+can_decode.py now self-diagnoses both failure modes ("PHY FAULT: longest dominant
+run is 1 bit" / "DEGENERATE CAPTURE") and gained --crib, --changes, --dump,
+--invert, --loose and per-frame timestamps.

@@ -1,0 +1,168 @@
+B_CAN capture rig + crib method -- how to actually get a readable capture
+========================================================================
+2026-11-25. Companion to BCAN-Capture-Attempts.txt (which records the two failed
+attempts). That note's fix list required buying hardware. This note adds a
+ZERO-COST fix that works with the existing FX2/Saleae-Logic-1 clone, plus the
+capture protocol and the decoder invocations to run afterwards.
+
+WHY ATTEMPT 2 FAILED -- independently re-verified today from the raw CSV
+-----------------------------------------------------------------------
+"HU, real CAN data.csv", channel BCAN-L, 51.6 s:
+  * 12,529 dominant (LOW) runs, and EVERY ONE IS EXACTLY 1 BIT LONG. Longest
+    dominant run in the whole capture = 1 bit.
+  * BCAN-H: 18 transitions in 13 s, i.e. flat recessive.
+A real CAN frame ALWAYS contains multi-bit dominant runs (SOF plus ID bits, and
+any 2-5 identical bits before a stuff bit). Getting zero multi-bit dominant runs
+in 51 s is physically impossible for genuine traffic, so this is the probe
+threshold clipping the signal -- confirmed, not a decoder bug. BCAN-H is flat
+because BOTH its levels (2.5 V idle, 3.5 V dominant) sit above the threshold.
+The decoder now prints this diagnosis itself ("PHY FAULT: longest dominant run
+is 1 bit").
+
+Note the asymmetry that makes the free fix possible: CAN_L's dominant level sits
+essentially AT the analyzer threshold (that is why we catch a 1-bit sliver at the
+deepest instant of each dominant excursion rather than nothing at all). We do not
+need a different threshold -- we need to move the signal down relative to it.
+
+FIX (a): 3:1 RESISTIVE DIVIDER -- free, two resistors, works with this analyzer
+------------------------------------------------------------------------------
+                 10k
+  CAN_L  o------[===]------+------o  analyzer channel (probe here)
+                          |
+                         [===] 33k
+                          |
+                         GND (car CHASSIS -- same ground as the analyzer)
+
+  Divider ratio k = 33/(10+33) = 0.767.
+      idle (recessive) 2.50 V -> 1.92 V   (reads HIGH)
+      dominant         1.50 V -> 1.15 V   (reads LOW)
+  Against the FX2 clone's fixed threshold this leaves >= 0.25 V of margin on both
+  sides for any Vth in 1.4-1.65 V, which is the real range for a 74HC245-style
+  input running on 3.3 V. Margin table (idle margin / dominant margin):
+      Vth 1.40 -> +0.52 / +0.25   WORKS
+      Vth 1.50 -> +0.42 / +0.35   WORKS   (best case; this is the likely Vth)
+      Vth 1.65 -> +0.27 / +0.50   WORKS
+  0.767 is near the optimum: the ratio that balances both margins is
+  k = 2*Vth/(2.5+Vth) = 0.75 for Vth = 1.5 V. Do NOT use 10k/10k (k=0.5): that
+  drops idle to 1.25 V, BELOW the threshold, and the line reads permanently low.
+
+  Bus loading: 43k to ground draws ~58 uA at idle, against a 60 ohm termination.
+  That shifts the bus by well under 10 mV and is invisible to a differential CAN
+  receiver. It is also LISTEN-ONLY -- passive resistors cannot drive the bus, so
+  there is no risk of corrupting car traffic.
+
+  Any 3:1 pair works (1k/3.3k, 4.7k/15k, 10k/33k). Keep the total >= 10k to stay
+  a negligible load. A 10k trimpot wired as a divider lets you tune Vth empirically
+  if the fixed pair is marginal: start at mid-rotation and adjust until the decoder
+  reports a healthy longest-dominant-run (>= 3 bits) and a high CRC-valid count.
+
+FIX (b): CAN transceiver breakout (SN65HVD230 / MCP2551), probe RXD, TXD idle high.
+FIX (c): CANable / candleLight USB-CAN dongle with SavvyCAN or can-utils.
+  (b) and (c) remain the robust options and are worth ordering anyway; (a) is what
+  can be tried today. DOES NOT WORK: OBDeleven or any OBD-II app dongle -- closed
+  app, no raw-CAN monitor, and the OBD port reaches diagnostic CAN behind the
+  gateway, not the HU's B_CAN segment.
+
+WHY THE BENCH IS NOT AN OPTION (attempt 1, re-confirmed)
+--------------------------------------------------------
+Re-decoded today: 3 real IDs, each with exactly ONE distinct payload, zero payload
+changes in 51 s, 12f95954 repeating f0 00 00 00 00 00 00 00 at ~690/s. A lone CAN
+node has nothing to ACK its frames, so it retransmits the head of its TX queue
+forever and goes error-passive; you never see the rest of its message set. An
+isolated CAN transmitter cannot be meaningfully sniffed. The capture must be taken
+with the HU on the real in-car bus (which is also what makes the divider necessary).
+The decoder now prints "DEGENERATE CAPTURE" when it sees this signature.
+
+PHYSICAL-LAYER DISCIPLINE (project rule: meter before theorising)
+-----------------------------------------------------------------
+Before capturing, with the car at ACC, meter to chassis:
+    CAN_H  ~2.5 V      CAN_L  ~2.5 V      (both idle at mid-rail)
+Then meter the divider junction: should read ~1.9 V idle. If CAN_H/CAN_L read ~0 V
+or ~12 V, or the junction is not ~1.9 V, fix that before capturing anything. Two
+earlier wrong inference chains in this project both bottomed out at a ground fault.
+
+CAPTURE PROTOCOL (the CD crib -- same method that cracked DUET)
+---------------------------------------------------------------
+The point of the crib is that you KNOW the text that must appear on the wire, so
+you can grep for it instead of guessing field layouts.
+
+  1. Burn/choose a CD with distinctive, known, ASCII-safe titles. Avoid short or
+     common words ("Love", "One") -- they false-positive. Write down exact spelling,
+     including case. Note whether the disc has CD-TEXT at all: a disc with no
+     CD-TEXT gives the HU nothing to display, and the whole capture is wasted.
+     Sanity-check on the HU's own screen FIRST: if the HU does not show the title,
+     it cannot be sending it.
+  2. Analyzer: 1-2 MS/s is plenty (8 us/bit = 8-16 samples/bit). Higher rates only
+     bloat the CSV; the 51 s capture already ran 94 MB.
+  3. Capture ~60-90 s with a narrated timeline, and WRITE DOWN the wall-clock
+     offsets of each action. The change timeline is what identifies the carrying
+     frame, so the timestamps matter more than the length:
+         t=0    CD already playing, let it idle ~10 s (steady-state baseline)
+         t~15   press NEXT TRACK            <- text must change here
+         t~30   press NEXT TRACK again      <- and here
+         t~45   EJECT                       <- text must clear here
+         t~60   RE-INSERT, let it load      <- text must repopulate here
+     Four forced transitions at known times. Any ID that changes at exactly those
+     four moments and nowhere else is the Now-Playing carrier.
+  4. Save to ~/Documents/CR-V Radio/Saleae Logic captures/ with a descriptive name
+     (e.g. "BCAN divider, CD, track changes.csv"). Captures stay OUT of the repo.
+
+DECODING -- what to run, in order
+---------------------------------
+  cd ~/Documents/CR-V\ Radio/repos/honda-sasanqua-re
+  T=tools/can/can_decode.py
+  C="$HOME/Documents/CR-V Radio/Saleae Logic captures/<capture>.csv"
+
+  1. PHY check first -- never interpret a decode before this passes:
+       python3 -I $T "$C" --chan 1 --max-seconds 5
+     Want: longest dominant run >= 3 bits, no PHY FAULT line, CRC-valid frames in
+     the hundreds/s, and MANY distinct IDs (a real bus has dozens). If it says
+     PHY FAULT, stop and fix the probe -- nothing below will work.
+  2. The crib hunt -- the money shot:
+       python3 -I $T "$C" --chan 1 --crib "Exact Track Title" --crib "Artist Name"
+     Searches every ID's payload stream as ASCII, UTF-16LE and uppercase, in three
+     segmentation variants (whole frames, and dropping 1 or 2 leading bytes per
+     frame, since Honda multi-frame text normally leads with a sequence/index byte).
+     Add --loose to also search frames whose CRC failed: individually unreliable,
+     but a crib hit inside one is still a real hit, so it rescues a marginal capture.
+  3. If the crib misses, fall back to differential analysis:
+       python3 -I $T "$C" --chan 1 --changes --ascii
+     --changes lists every ID that changed payload and WHEN. Cross-reference against
+     the four noted action times from step 3 of the protocol. --ascii reports
+     printable-density per ID and per byte position, which exposes a text field
+     sitting inside an otherwise binary frame.
+  4. Once a candidate ID is found:
+       python3 -I $T "$C" --chan 1 --dump <id>
+     Full timestamped hex dump of that ID, for working out the field layout,
+     sequence numbering and multi-frame assembly.
+
+WHAT THE FIRMWARE NOTES ALREADY PREDICT (use as decoding priors, not conclusions)
+---------------------------------------------------------------------------------
+From CarPlay_Metadata_Findings.txt / CANMsgLib-Serializer-Callers.txt:
+  * CANMsgLib.dll has B_CAN meter-message classes CANMsg_BCAN_METER_NAVI_RMD
+    (serializer 0x412c58c4, builds an 11-byte buffer) and CANMsg_BCAN_MET_CUSTOM
+    (0x412c5d70, 12-byte buffer). 11 and 12 bytes exceed one 8-byte CAN frame, so
+    whatever uses them is already segmenting -- expect multi-frame assembly, which
+    is why the decoder's drop1/drop2 variants exist. Caveat: 11-12 bytes is far too
+    small for a title string, and "METER_NAVI_RMD"/"MET_CUSTOM" read like cluster
+    status/navigation-maneuver messages, so these may well NOT be the text carrier.
+    Treat them as the known B_CAN message shapes, not as the answer.
+  * HMIManager.exe has CANMsg_Forwarder code that turns incoming CAN data into
+    eight-byte records; Communication.exe has a generic CANGateway SendCANData.
+  * Scope caveat recorded 2026-11-11: the B_CAN iMID is the NEWER 2015-16 variant.
+    The iMID actually installed in this car is the older DUET one. So even a fully
+    decoded B_CAN text format does not by itself reach the installed screen -- it
+    would feed the ESP32 bridge, which still writes DUET.
+  * Static analysis never recovered a Player-to-B_CAN caller for track text. That
+    is why this question needs a live capture: static evidence is exhausted.
+
+WHAT THIS DOES AND DOES NOT DECIDE
+----------------------------------
+A crib hit answers the open question "is CD/USB Now-Playing text present on
+external B_CAN?" -- i.e. can a bridge read track info off the wire instead of us
+adding a metadata exporter. It does NOT remove the firmware patch: CarPlay emits
+no track text anywhere (established separately), so the patch that makes CarPlay
+report as CD/USB is still required to get CarPlay text into whatever path exists.
+A crib MISS, with a verified-healthy PHY and the HU visibly displaying the title,
+is also a real result: it means the text stays internal to the HU and the bridge
+cannot read it externally.
