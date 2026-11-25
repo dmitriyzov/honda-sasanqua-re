@@ -27,8 +27,8 @@ need a different threshold -- we need to move the signal down relative to it.
 FIX (a): 3:1 RESISTIVE DIVIDER -- two resistors, works with this analyzer
 -------------------------------------------------------------------------
 (Originally written up as "zero-cost". That was wrong: the resistors were never in
-hand, so this costs a parts order like everything else. Corrected -- and it is why
-FIX (b) was chosen instead.)
+hand, so this costs a parts order like everything else. Corrected. The chosen rig is
+FIX (d); this divider is the fallback if the dongle disappoints.)
                  10k
   CAN_L  o------[===]------+------o  analyzer channel (probe here)
                           |
@@ -59,12 +59,13 @@ FIX (b) was chosen instead.)
   if the fixed pair is marginal: start at mid-rotation and adjust until the decoder
   reports a healthy longest-dominant-run (>= 3 bits) and a high CRC-valid count.
 
-FIX (b) -- CHOSEN 2026-11-25: SN65HVD230 CAN transceiver breakout (~$3)
------------------------------------------------------------------------
-Picked over the divider because the divider's resistors were never actually in hand,
-so both options cost a parts order -- and at equal cost the transceiver wins
-outright: clean 0/3.3 V logic and ~100% CRC, instead of the divider's calculated
-+-0.25 V of threshold headroom.
+FIX (b) -- NOT CHOSEN (superseded by FIX (d)): SN65HVD230 transceiver breakout (~$3)
+-----------------------------------------------------------------------------------
+Briefly the chosen rig, on the reasoning that the owner's existing capture path
+(analyzer -> CSV -> can_decode.py) already works on an Apple Silicon Mac, so a
+transceiver adds no software risk. Superseded once it emerged the owner has a
+Raspberry Pi: FIX (d) needs no wiring at all. Kept because this is still the right
+answer if the dongle disappoints, and because it IS the part the ESP32 bridge needs.
 
   !! Use the SN65HVD230 specifically -- NOT MCP2551 or TJA1050. Those are 5 V-logic
      parts whose RXD swings to 5 V, which over-drives both an ESP32 GPIO (3.3 V) and
@@ -105,10 +106,59 @@ outright: clean 0/3.3 V logic and ~100% CRC, instead of the divider's calculated
   patched HU by another path and needs no CAN hardware at all. Buy the transceiver
   for the capture; the bridge reuse is a bonus, not the justification.
 
-FIX (c): CANable / candleLight USB-CAN dongle with SavvyCAN or can-utils (~$15-30).
-  Lowest analog risk, logs decoded timestamped frames directly, but costs more and
-  can_decode.py does not read candump/SavvyCAN output yet (a small addition if the
-  dongle route is taken).
+FIX (c): USB-CAN dongle straight into the Mac -- RULED OUT on this machine.
+  The owner's Mac is an M4 Pro (Apple Silicon). CANable-class dongles have no
+  macOS driver story: candleLight/gs_usb is a Linux kernel driver, and the vendor
+  listing for the purchased unit states outright "MAC M-series processors are not
+  supported, and there is no firmware supporting M-series processing in the Canable
+  project." Workarounds exist in principle (reflash to slcan -> USB CDC serial port,
+  or drive gs_usb from python-can over libusb) but none were verified. Do not plan
+  around plugging the dongle into the Mac.
+
+FIX (d) -- CHOSEN 2026-11-25: CANable clone + Raspberry Pi 3+ as the capture host
+--------------------------------------------------------------------------------
+Hardware bought: "Jhoinrch RH-02" USB-CAN adapter, a CANable derivative (~$25),
+pre-burned with candleLight firmware. Capture host is the owner's Raspberry Pi 3+
+(also has a Pi 1 -- usable but ARMv6 and slow; prefer the 3+).
+
+This wins because it removes BOTH problem layers at once: no analog threshold issue
+(the dongle decodes CAN in hardware) and no Apple Silicon driver issue (the Pi runs
+Linux natively). No wiring, no resistor, no soldering, no logic analyzer.
+
+  Why it works on the Pi: gs_usb is a MAINLINE Linux driver and binds automatically
+  on kernel >= 5.14, so the dongle just enumerates as can0. Current Raspberry Pi OS
+  is far past that -- check with `uname -r` and update the image if it is older.
+
+  Pins on the unit: CANH, CANL, GND, R120, BOOT.
+    CANH -> HU connector CAN_H        R120 -> LEAVE UNCONNECTED
+    CANL -> HU connector CAN_L        BOOT -> leave alone (DFU reflash only)
+    GND  -> chassis ground
+  R120 is the termination enable, so termination is OPT-IN on this board -- nothing
+  to desolder. The car's B_CAN is already terminated at both ends; leave R120 open.
+  Power the Pi from a USB power bank: portable in the car, and it keeps the Pi off
+  mains so the only ground reference is the chassis wire.
+
+  Capture procedure on the Pi:
+    sudo apt install can-utils
+    uname -r                      # must be >= 5.14 for gs_usb
+    ip -br link show can0         # confirm the dongle enumerated
+    sudo ip link set can0 up type can bitrate 125000 listen-only on
+    candump -L can0 > bcan-cd-tracks.log
+  Then bring the .log to the Mac for decoding.
+
+  !! THE ONE REAL HAZARD: THE BITRATE MUST BE 125000. A CAN controller brought up at
+     the wrong bitrate misreads every frame and transmits ERROR FRAMES, which really
+     can disturb or take down the car's bus. Prefer `listen-only on` as above: in
+     listen-only the device sends neither ACKs nor error frames, so it physically
+     cannot interfere (gs_usb defines GS_CAN_MODE_LISTEN_ONLY / the matching feature
+     bit). If the firmware rejects `listen-only on`, double-check the bitrate before
+     bringing the interface up without it. Note listen-only ALSO means the dongle
+     does not ACK -- harmless here, because the car's bus has many real nodes, but it
+     is exactly why listen-only would NOT work for sniffing a lone bench HU.
+
+  can_decode.py reads Saleae CSV, NOT candump output. A candump importer is still TO
+  BE WRITTEN (deliberately deferred at the owner's request until the hardware lands).
+
   DOES NOT WORK: OBDeleven or any OBD-II app dongle -- closed app, no raw-CAN
   monitor, and the OBD port reaches diagnostic CAN behind the gateway, not the HU's
   B_CAN segment.
