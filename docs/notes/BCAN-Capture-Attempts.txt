@@ -1,0 +1,64 @@
+B_CAN sniffing of the 2015-16 CarPlay HU -- capture attempts + the rig problem
+==============================================================================
+2026-11-25. Goal: find out whether the new HU emits CD/USB now-playing as TEXT on
+B_CAN that a bridge could read straight off the wire -- which would let the ESP32
+read track info externally and AVOID patching HU firmware. (The decided fallback is
+still the firmware patch that reports CarPlay as CD/USB; see the DUET metadata-source
+memory + crv-carplay-imid-design. This note is the "can we skip the patch?" probe.)
+
+Decoder: tools/can/can_decode.py (written today; B_CAN = 125 kbit/s = 8 us/bit;
+de-glitch -> run-length bits -> de-stuff -> CRC-15 poly 0x4599; 29-bit extended IDs).
+
+ATTEMPT 1 -- "new HU - BCAN capture.csv" : HU on the BENCH, CAN pair NOT connected to
+the car (deliberately, to avoid car "noise"). Probe = Saleae-clone digital on CAN_L.
+  RESULT: decodes CLEANLY -- 38,970 CRC-valid frames over 51 s, 762/s. But almost no
+  information: only 3 real IDs, and nothing varies:
+     12f95954  n=35384  DLC8  data ALWAYS f0 00 00 00 00 00 00 00 (constant, ~690/s)
+     1610ff54  n= 3547  DLC0  (empty)
+     1e12ff54  n=   38  DLC0  (empty)
+  Zero printable bytes. No "The Wheel" / "Anthem of Valour".
+  WHY: a lone CAN node has nothing to ACK its frames, so it retransmits forever and
+  goes error-passive -- you get a degenerate, unrepresentative frame set. You cannot
+  meaningfully sniff an isolated CAN transmitter. CAN needs >=1 peer on the bus.
+  (Side benefit: this capture over-swings because it is UNTERMINATED, which is why a
+  bare digital analyzer decoded it at all -- see attempt 2.)
+
+ATTEMPT 2 -- "HU, real CAN data.csv" : HU now CONNECTED to the car's CAN network.
+Same Saleae-clone digital probe on CAN_L.
+  RESULT: 0 decodable frames. The line is dominant only 0.048 % of the time, as 6,663
+  lone blips each <= 8 us (ONE bit), with recessive gaps clustered at ~640-780 us
+  (~80-98 bit-times) in bursts. Longest dominant run = 1 bit.
+  WHY (physical layer, NOT the decoder): on a properly TERMINATED in-car bus the CAN_L
+  swing is only ~2.5V -> ~1.5V. The clone's fixed ~1.5V logic threshold sits right at
+  the dominant floor, so it catches only the deepest instant of each dominant bit ->
+  one sliver per frame, never the 2-5 consecutive dominant bits real frames contain.
+  The bus IS alive and busy (bursts of ~frame-length-spaced blips); we just can't
+  resolve it. Ironically attempt 1 worked only because it was unterminated.
+
+HARDWARE CONSTRAINT (reusable): the analyzer in use is a cheap FX2 / Saleae-Logic-1
+clone. It is DIGITAL-ONLY (no analog channels, regardless of software) and its
+threshold is FIXED (~1.4-1.5V), not adjustable. So neither "capture analog" nor "lower
+the threshold" is available on this hardware. SL1 supports analog only on genuine
+Saleae Logic 4/8/Pro units.
+
+THE FIX for sniffing a terminated CAN bus with this analyzer:
+  * BEST / cheapest: a CAN TRANSCEIVER breakout -- SN65HVD230 (3.3V) or MCP2551 /
+    TJA1050 (5V), ~$2-5. Wire CAN_H->CANH, CAN_L->CANL, GND->GND; take the
+    transceiver's RXD into an analyzer channel; leave TXD idle-high so you only
+    LISTEN and never drive the bus. RXD is clean 0/3.3V logic -> can_decode.py gets
+    ~100% CRC. Then re-probe CAN_L (not CAN_H: its dominant swings up, away from a low
+    threshold, which is why CAN_H showed almost nothing).
+  * OR a dedicated USB-CAN dongle (CANable / candleLight, ~$15-30, with SavvyCAN or
+    can-utils) wired to the same HU CAN_H/CAN_L pins -- logs decoded frames directly.
+  * DOES NOT WORK: an OBDeleven (or any OBD-II app dongle). It is a closed VAG app with
+    no raw-CAN monitor, and the OBD-II port reaches diagnostic CAN behind the gateway,
+    not the HU's body/infotainment B_CAN segment we are tapping at the connector.
+
+PHYSICAL-LAYER DISCIPLINE (per the project's hard-won rule): before the next capture,
+meter CAN_H and CAN_L to chassis with the car on -- both should idle ~2.5V. If either
+reads ~0V or ~12V, fix that first.
+
+NEXT: re-capture in-car through a transceiver/dongle, CD playing, through eject /
+insert / track-change; then can_decode.py --ascii to look for the track text and
+whether any ID's payload changes with the track. Only then can we answer "is CD
+now-playing on external B_CAN?" -- attempts 1 and 2 cannot.
