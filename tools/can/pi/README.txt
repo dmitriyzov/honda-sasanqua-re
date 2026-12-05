@@ -119,6 +119,22 @@ empty log and no clue why.
 
 PART 3 -- IN-CAR ROUTINE
 ------------------------
+TAP IN PARALLEL, WITH THE HU STILL ON THE CAR'S BUS. This is mandatory, not a
+compromise. The HU connector's CAN_H/CAN_L ARE the car's CAN_H/CAN_L -- the same
+two wires -- so there is no separate "HU bus" to tap instead. And an HU taken off
+the car cannot be sniffed at all: with no peer to ACK its frames it retransmits
+one message forever and goes error-passive (that is exactly how capture attempt 1
+failed). So: do NOT cut or interpose anything. Add a short spur alongside the
+existing wires.
+  Why that is electrically invisible: the transceiver's receiver is high-impedance,
+  R120 left open adds no third terminator, and listen-only transmits neither ACKs
+  nor error frames.
+  Stub length is a non-issue at this speed: one bit is 8 us and a metre of wire
+  costs about 5 ns, ~3 orders of magnitude of margin.
+  The real physical risk is not the tap but SLIPPING WITH A PROBE and shorting
+  CAN_H to CAN_L, ground or 12 V. Make every connection with the ignition OFF,
+  then power up.
+
 Wiring: CANH -> HU CAN_H, CANL -> HU CAN_L, GND -> chassis.
 LEAVE THE R120 PIN UNCONNECTED (it enables termination; the car's bus is already
 terminated at both ends). Leave BOOT alone. Power the Pi from a USB battery pack:
@@ -137,13 +153,36 @@ Frames should pour in immediately. If NOTHING arrives, stop -- do not run the CD
 routine. Check the tap and the ground before anything else. If frames arrive, you
 have proven dongle + driver + bitrate + wiring end to end.
 
-Then, with the service armed, power the Pi and run the CD routine. WRITE DOWN the
-offsets from power-on; the change timeline is what identifies the carrying frame:
+Then, with the service armed, power the Pi and run the routine. WRITE DOWN the
+offsets from power-on; the change timeline is what identifies the carrying frame.
+
+CAPTURE BOTH SOURCES IN ONE TRIP -- CD *and* iPod. It costs an extra minute and
+roughly doubles what the capture can tell us:
+  * CD text comes from the disc's CD-TEXT.
+  * iPod text comes from the iPhone over iAP2, and is the source the planned
+    firmware patch would most likely target (CarPlay_Metadata_Findings.txt already
+    names iPod as the leading adaptation candidate).
+  * If BOTH appear on the same ID, the B_CAN text path is source-agnostic, which is
+    exactly what the patch needs to be true. If only one appears, that asymmetry is
+    itself a major finding.
+  !! Select the iPod/USB source EXPLICITLY. Plugging in an iPhone may jump straight
+     to CarPlay, and CarPlay emits no track text anywhere (established separately) --
+     capturing CarPlay would waste the slot. If the HU offers only CarPlay for the
+     phone and no iPod mode, note that and move on; it is a finding too.
+
     ~0:10   CD playing, let it idle (steady-state baseline)
     ~0:25   NEXT TRACK        <- text must change here
     ~0:40   NEXT TRACK        <- and here
     ~0:55   EJECT             <- text must clear here
     ~1:10   RE-INSERT, let it load   <- and repopulate here
+    ~1:40   switch source to iPod/USB (NOT CarPlay), start a known track
+    ~2:00   NEXT TRACK        <- text must change here
+    ~2:15   NEXT TRACK
+    ~2:30   PAUSE, then PLAY  <- does status share the text frame?
+Write down the EXACT title, artist and album for every track used, both sources,
+including capitalisation -- those strings are the cribs. Three independent strings
+per track means a hit on any one of them confirms the carrying frame.
+
 Wait ~10 s after the last action, then pull the power (the script syncs every 5 s,
 so at most a few seconds are at risk).
 
@@ -152,7 +191,9 @@ PART 4 -- DECODE
 ----------------
 Copy the log off the Pi, then run the decoder on the Mac:
     scp piadmin@<pi>:/var/lib/bcan-captures/bcan-*.log .
-    python3 -I tools/can/can_decode.py bcan-<stamp>.log --crib "Exact Track Title"
+    python3 -I tools/can/can_decode.py bcan-<stamp>.log \
+        --crib "CD Track Title" --crib "CD Artist" \
+        --crib "iPod Track Title" --crib "iPod Artist"
     python3 -I tools/can/can_decode.py bcan-<stamp>.log --changes --ascii
 
 can_decode.py auto-detects candump logs, so no flags are needed to switch modes.
