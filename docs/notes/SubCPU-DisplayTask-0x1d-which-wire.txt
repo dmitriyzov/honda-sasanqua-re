@@ -214,6 +214,34 @@ from the r6 immediate), FindCTBP (ldsr scan - Ghidra's V850 doesn't model CTBP).
       on the list rather than dismiss.
     * A2 (fast 8E1) is likely a main-CPU / inter-module link.
 
+(3b) UARTA1 (ch 7) IS DEAD CODE IN THIS BUILD -- important for the DUET idea.
+    Two independent checks: (i) across all ~238 calls into the UART HAL, the
+    channel arg is NEVER 7 (channels actually used: 1,2,3,6,8,9,a,b = CSIB + A0 +
+    A2 + A3; the dynamic-channel sites all resolve to ch 2). (ii) The A1 registers
+    0xFFFFFA10..FA17 are written ONLY inside the HAL's ch-7 case, which nothing
+    reaches. => the 8E1/DUET-format capability exists in the shared HAL but this
+    variant never initializes A1, never feeds it, and (per the iMID pinout, DUET
+    pins "not used") likely never wires it out. "Revive DUET output" would need a
+    firmware patch (init A1 + route now-playing to it) AND a physical pin that
+    reaches the iMID -- a long thread, not a config flip. Also: config item 8 only
+    picks A1's parity *if* A1 is initialized; it is NOT a proven GA-Net-vs-DUET
+    routing switch. No such routing switch has been found.
+
+(3c) GA-Net TX path -- ATTEMPTED, blocked by the same RTOS wall (status, keep open).
+    GA-Net = IEBus, which is NOT any UARTA (async). Candidates narrowed: the two
+    CSIB clocked-serial links (ch1 @FD90, ch2/3 @FDB0) with their bit-bang helpers
+    (FUN_0008dcca/dd28/dd5c, called FROM the HAL CSIB init). The framed-packet
+    engine (0xa5xxx-0xa7xxx, length-prefixed + op-0xb ACK readback) rides CSIB ch2.
+    CAVEAT that limits static RE here: Honda GA-Net HUs commonly use an EXTERNAL
+    IEBus controller chip reached over a serial link, so in firmware the GA-Net
+    path may look only like "send framed bytes to a serial port" -- the real IEBus
+    bit-level framing would live in that external chip, not in this image. Climbing
+    from the CSIB engine to its driving task dead-ends in thunks (RTOS dispatch).
+    BEST frame-format artifact we already have WITHOUT breaking the wall: the
+    3-byte {code,data,group} display protocol decoded in FUN_0003a03c (source->code
+    map: 0x22=iPod,0x23=BTA,0x34=CarPlay,... ; group mostly 0x07, some 0x06/0x01).
+    That is what to line a real capture up against.
+
 (4) CONFIG SWITCH for A1 format/baud (potentially the whole bug). Disassembled
     FUN_0006d116 (real body behind FUN_0006d156): it is a config-table reader -
       FUN_0006d156(cat, item) = byte[ gp-0x5e98 + item*2 + (cat==1?0 : cat==2?1) ]
