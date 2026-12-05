@@ -85,3 +85,50 @@ CONSEQUENCES
    work -- meter first, per the project's standing rule.
 3. The CD-crib method and the whole Pi/dongle capture rig are proven and reusable;
    only the probe point changes.
+
+ADDENDUM -- the full 15+ iMID pinout settles the architecture (IMID_15.pdf p2-3)
+---------------------------------------------------------------------------------
+The SAME 15+ iMID is wired differently depending on the head unit it is paired with.
+Connector A (32P) has two documented variants:
+
+  "with display audio, KX: with navigation"   (page 1)
+      A11 GA BUS-, A12 SH GA BUS, A15 B-CAN_L ... and A13/A14 explicitly "Not used".
+      NO DUET PINS AT ALL.
+
+  "with normal audio"                          (pages 2-3)
+      A11 GA BUS-, A27 GA BUS+, A12 SH GA BUS   (shielded differential pair)
+      A13 DUET RX, A29 DUET TX, A30 DUET CONT   (the DUET link we already decoded)
+      A15 B-CAN_L, A31 B-CAN_H
+      A8/A9/A24/A25 GA AUDIO R+/L+/R-/L-, A26 SH GA AUDIO  (analog audio on the GA harness)
+      A32 GA SYS ON  (switches the display on/off)
+  Connector B (5P) is plain USB (GND, D+, D-, VBUS, shield).
+
+So: DISPLAY-AUDIO HU <-> 15+ iMID speaks GA-NET.
+    NORMAL-AUDIO  HU <-> iMID speaks DUET.
+That is exactly this car's problem in one line: a display-audio (CarPlay) HU wired to
+a 2012-14 DUET-only iMID. The HU is talking GA-Net at a display that cannot listen on
+it. It also independently corroborates the firmware string-search finding that this HU
+has ZERO DUET support -- its iMID variant has no DUET pins to drive.
+
+WHY THIS IS GOOD NEWS FOR THE BRIDGE
+-------------------------------------
+If GA-Net carries the text, an ESP32 bridge can read GA-Net and write DUET and get
+CD/iPod/USB now-playing onto the installed old iMID WITHOUT any firmware patch. That
+is precisely "stage 1" of the design in crv-carplay-imid-design. CarPlay would still
+need the patch (it emits no track metadata at all and likely shows only "Apps"), i.e.
+stage 2 is unchanged. The patch stops being a prerequisite and becomes a CarPlay-only
+enhancement.
+
+NEXT STEPS (physical layer FIRST, per the standing rule)
+---------------------------------------------------------
+1. Find GA BUS+ / GA BUS- on the HEAD UNIT's connector (the iMID side is now known:
+   A11/A27, shield A12). Needed: the HU connector pinout.
+2. METER both lines to chassis at ACC before any capture, and record idle voltages.
+   Do not theorise about framing until the physical layer is measured.
+3. GA-Net's physical layer, bit rate and framing are ALL UNKNOWN here. Do not assume
+   it is CAN: it is a shielded differential pair, which could be RS-485-like or
+   something proprietary. The CANable dongle is probably the WRONG tool -- the Saleae
+   analyzer (as used for DUET) is the likely instrument, at a high sample rate, with
+   the deglitch discipline that the DUET work established.
+4. Re-run the same CD/iPod crib method once frames are readable. The method and the
+   crib strings are proven; only the probe point changes.
