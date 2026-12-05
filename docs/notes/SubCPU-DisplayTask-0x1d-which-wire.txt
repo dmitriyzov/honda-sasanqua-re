@@ -67,10 +67,45 @@ OPEN (honest limit - still INFERRED, not positively read)
   elimination result (CAN is excluded; GA-Net is the only other candidate), now
   backed by firmware architecture, but not a direct register read.
 
+ROUND 2 (2026-12-05, same session): hardware map + where the trace hits a wall
+--------------------------------------------------------------------------------
+Full peripheral inventory from direct SFR access (Ghidra DAT_ram_ffffxxxx globals):
+  * CAN/FCAN: 0x03FEC000 (ch0) + 0x03FEC600 (ch1), driver 0x90xxx. [see above]
+  * GPIO ports: 0xFFFFF000 / 0xFFFFF400 pages (setPin driver FUN_00088ca6).
+  * Timers: 0xFFFFFD00/D10/D20/D30 (four 16-bit units).
+  * TWO UARTs (Renesas UARTA): UARTA0 @ 0xFFFFFA00 (CTL0/1/2 = 0xf2/3/0xcf,
+    status 0xFFFFFA06, TX data 0xFFFFFA07) and UARTA1 @ 0xFFFFFA10 (TX data
+    0xFFFFFA17). Driver = FUN_ram_0008c346 (outer switch: case 6 = UARTA0,
+    case 7 = UARTA1; inner op: init/enable/send-byte 7&9/read-status 0xb).
+    NOTABLE: UARTA1's baud is chosen AT RUNTIME by FUN_0006d156(1,8):
+    config -> {CTL0 0x1e, CTL1 3, CTL2 0xcf}  else {0x12, 1, 0x8a}. A link that
+    reconfigures to a setting = exactly what a display/variant-adaptive bus (e.g.
+    GA-Net vs something) would do. Which UART is the main-CPU link vs the iMID
+    link is NOT yet bound.
+  * A GPIO bit-bang task (FUN_00088dcca / 0008dd2e) toggles port 0xFFFFF408 with
+    timed delays, gated by status 0xFFFFFD9x - a candidate for a slow/synchronous
+    external link (could be an IEBus-style driver). Not confirmed.
+
+WHERE THE TRACE HITS A WALL (honest)
+  The display/meter frames reach the physical TX ONLY through (a) the RTOS message
+  queue and (b) callt SERVICE dispatch. Both sever the static call graph:
+    - The screen builders (0xf4c90 etc.) build content and POST messages; they do
+      not call a driver. Chain2 from them reaches only a status reg (0xFFFFF100),
+      never a UART/CAN.
+    - The UART driver FUN_0008c346 and the CAN driver have NO direct callers - they
+      are invoked as callt services by task id, so "who sends on UARTx" is not a
+      static edge.
+  So binding "display frames -> UARTA0 or UARTA1 (or the bit-bang task)" needs the
+  RTOS service layer resolved: recover the callt table (CTBP) + the task/mailbox
+  map, then find which task consumes the display messages and which UART channel
+  constant (6 vs 7) it passes to FUN_0008c346. That is a focused sub-project, and
+  the baud (needs the peripheral clock) and frame format are best CONFIRMED against
+  a real GA-Net bus capture. STILL TRUE regardless: the path is not CAN/B-CAN.
+
 NEXT (all static, no car)
-  1. Find the TX task that consumes the final display frames and writes a
-     0xFFFFFxxx serial DATA register; that register IS the GA-Net port.
-  2. Read its init (bit rate ~ IEBus mode 0; frame format) - this also yields the
-     on-wire field layout the GA-Net-decode session needs, for free.
+  1. Recover CTBP / the callt service table and the RTOS task-create table; find
+     the task that receives the display messages and the UART channel it drives.
+  2. That names the GA-Net UART (A0 vs A1), its baud config, and - from the frame
+     builder - the on-wire field layout the GA-Net-decode session needs.
   3. Cross-check the CAN service task's message set = body/anti-theft, not display,
      to close the "could meter reach CAN via a message?" loophole positively.
