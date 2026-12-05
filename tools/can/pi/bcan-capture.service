@@ -9,6 +9,12 @@
 [Unit]
 Description=B_CAN listen-only capture (CR-V head-unit reverse engineering)
 After=multi-user.target
+# Rolling over every MAX_SECONDS must not look like a crash loop, but a genuine
+# fast-fail loop (e.g. listen-only refused, exits in under a second) should give
+# up instead of spamming the journal forever. 20 starts per 5 min allows normal
+# rollover with huge margin while capping a runaway.
+StartLimitIntervalSec=300
+StartLimitBurst=20
 
 [Service]
 Type=simple
@@ -16,9 +22,15 @@ ExecStart=/usr/local/sbin/bcan-capture.sh
 # SIGINT so candump closes its output cleanly instead of being killed mid-line
 KillSignal=SIGINT
 TimeoutStopSec=20
-Restart=no
+# Roll over instead of ending. BCAN_MAX_SECONDS caps each FILE, not the session:
+# when candump hits it we exit 0 and systemd starts a fresh file. Without this,
+# capture would stop N seconds after boot -- and in the car you may well spend
+# longer than that wiring up, metering and finding the disc before you start.
+# It also means a transient failure (dongle not enumerated yet) self-heals.
+Restart=always
+RestartSec=5
 # Uncomment to override defaults:
-# Environment=BCAN_MAX_SECONDS=300
+# Environment=BCAN_MAX_SECONDS=1800
 # Environment=BCAN_BITRATE=125000
 
 [Install]

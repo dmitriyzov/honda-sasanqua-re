@@ -94,6 +94,28 @@ Arm it for the car:
 Disarm afterwards:
     sudo systemctl disable bcan-capture
 
+VERIFIED END TO END 2026-12-05 (installed, armed, and left running):
+  * Manual start/stop: clean. Journal shows "can0 up at 125000 bit/s,
+    listen-only", a log file is created, and SIGINT teardown flushes and exits
+    rc=0 with no leftover processes.
+  * BOOT START: tested with a real reboot. Service came up on its own 0.14 s
+    after being started by systemd and had can0 configured immediately -- the
+    dongle was already enumerated by the kernel, so the script's 30 s wait loop
+    was not exercised (it remains insurance for a slow cold boot).
+  * ROLLOVER: tested with BCAN_MAX_SECONDS forced to 20 s. Produced 3 files in
+    55 s, spaced 25 s apart (= 20 s cap + RestartSec 5 s), service stayed active
+    throughout, each file handed off cleanly. This is why capture does not stop
+    N seconds after boot: BCAN_MAX_SECONDS caps each FILE and systemd starts the
+    next one, so recording lasts as long as the Pi has power.
+  * rc=124 in the journal is the NORMAL rollover path (`timeout` doing its job),
+    not a fault. The script now says so in words.
+
+WHY ROLLOVER MATTERS (a trap worth not falling into): the first version used a
+flat 900 s cap from boot. In the car you power the Pi, then wire up, meter
+CAN_H/CAN_L and find the disc -- easily longer than the window. The capture would
+have ended silently before the CD routine started and you would come home with an
+empty log and no clue why.
+
 
 PART 3 -- IN-CAR ROUTINE
 ------------------------

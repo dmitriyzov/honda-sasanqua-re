@@ -10,14 +10,15 @@
 #   BCAN_IFACE        interface name            (default can0)
 #   BCAN_BITRATE      bus bit rate              (default 125000 = Honda B_CAN)
 #   BCAN_OUTDIR       where logs go             (default /var/lib/bcan-captures)
-#   BCAN_MAX_SECONDS  stop after this long      (default 900)
+#   BCAN_MAX_SECONDS  stop each file after this (default 1800; systemd
+#                     restarts us, so capture ROLLS to a new file, never ends)
 #   BCAN_ALLOW_ACK    1 = allow non-listen-only (default 0 = refuse; see below)
 set -u
 
 IFACE="${BCAN_IFACE:-can0}"
 BITRATE="${BCAN_BITRATE:-125000}"
 OUTDIR="${BCAN_OUTDIR:-/var/lib/bcan-captures}"
-MAXSEC="${BCAN_MAX_SECONDS:-900}"
+MAXSEC="${BCAN_MAX_SECONDS:-1800}"
 ALLOW_ACK="${BCAN_ALLOW_ACK:-0}"
 
 log() { echo "[bcan-capture] $*"; }
@@ -62,7 +63,7 @@ while :; do
     [ -e "$OUT" ] || break
     i=$((i + 1))
 done
-log "logging to $OUT (stops after ${MAXSEC}s)"
+log "logging to $OUT (rolls to a new file after ${MAXSEC}s)"
 
 # An in-car capture normally ends by pulling the power, so keep flushing: any
 # lines still sitting in the page cache would be lost. stdbuf -oL stops libc
@@ -74,4 +75,14 @@ trap 'kill "$SYNC_PID" 2>/dev/null; sync' EXIT
 timeout --signal=INT "$MAXSEC" stdbuf -oL candump -L "$IFACE" > "$OUT"
 rc=$?
 sync
-log "candump exited rc=$rc; $(wc -l < "$OUT") lines in $OUT"
+lines=$(wc -l < "$OUT")
+# rc=124 is `timeout` doing its job: the per-file limit was reached and systemd
+# will start a fresh file. It is the NORMAL path, not a fault -- say so, because
+# a bare "rc=124" in the journal reads like an error months later.
+if [ "$rc" -eq 124 ]; then
+    log "file time limit (${MAXSEC}s) reached, rolling over; $lines lines in $OUT"
+elif [ "$rc" -eq 0 ]; then
+    log "candump exited cleanly; $lines lines in $OUT"
+else
+    log "candump exited UNEXPECTEDLY rc=$rc; $lines lines in $OUT"
+fi
