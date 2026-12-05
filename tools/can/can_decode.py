@@ -289,9 +289,21 @@ def crib_search(byid, cribs):
     print("\nCRIB SEARCH (known text -> which ID carries it):")
     hit = False
     for crib in cribs:
-        forms = [('ascii', crib.encode('latin-1', 'replace')),
-                 ('utf16le', crib.encode('utf-16-le')),
-                 ('ascii-upper', crib.upper().encode('latin-1', 'replace'))]
+        # Non-Latin titles are real here (a Cyrillic track was used in the
+        # 2026-12-05 capture), so UTF-8 and UTF-16BE must be searched too --
+        # latin-1 would silently mangle them into '?' and never match.
+        forms = []
+        for name, enc in (('ascii', 'latin-1'), ('utf8', 'utf-8'),
+                          ('utf16le', 'utf-16-le'), ('utf16be', 'utf-16-be')):
+            try:
+                forms.append((name, crib.encode(enc)))
+            except UnicodeEncodeError:
+                pass
+        try:
+            forms.append(('ascii-upper', crib.upper().encode('latin-1')))
+        except UnicodeEncodeError:
+            pass
+        forms = [(n, b) for n, b in forms if len(b) >= 3]
         for idf, recs in sorted(byid.items(), key=lambda kv: -len(kv[1])):
             payloads = [d for _, d in recs]
             for vname, blob in seg_variants(payloads).items():

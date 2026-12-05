@@ -1,0 +1,87 @@
+RESULT: the 2015-16 CarPlay HU does NOT put now-playing text on external B_CAN
+==============================================================================
+2026-12-05. This answers the question the B_CAN session existed to ask: "can an
+external bridge read track info off the wire, and thereby avoid patching HU
+firmware?" The answer is NO for B_CAN. The text goes somewhere else -- almost
+certainly GA-Net (evidence below).
+
+THE CAPTURE
+-----------
+Rig: CANable-derivative dongle (candleLight/gs_usb) on a Raspberry Pi 3, listen-only,
+125000 bit/s, tapped in parallel at the HU connector with the HU on the live car bus.
+30,723 CRC-valid frames over 218.7 s (~140 frames/s), 42 distinct extended IDs,
+multiple source nodes (last ID byte 0x10/0x50/0x54/0x57/0x72/0x96). A healthy,
+representative multi-node capture -- NOT the degenerate single-node retransmit that
+ruined the earlier bench attempt.
+Owner actions during the window, confirmed afterwards: CD playing with track changes,
+then iPod source, then an attempt to switch to CarPlay. Track-change button presses
+are VISIBLE in the capture as ~100 ms pulses on 12f95757 (node 0x57) at t = 83.8,
+94.5, 115.2, 187.8 and 188.0 s, which independently confirms the routine happened
+inside the captured window.
+Capture file (outside the repo): ~/Documents/CR-V Radio/CAN captures/
+bcan-car-session-cleaned.log
+
+THE HEAD UNIT'S ENTIRE B_CAN REPERTOIRE (node 0x54) -- three messages
+---------------------------------------------------------------------
+  12f95954  DLC 8  3.26/s  payload ALWAYS f0 00 00 00 00 00 00 00 (713 frames, 1 distinct)
+  1610ff54  DLC 0  0.98/s  empty -- heartbeat
+  16f97d54  DLC 8  0.98/s  binary, differs every frame (looks like a clock/counter)
+That is all. No text, no multi-frame sequences, and NOTHING that changes with source
+or track -- not even a source indicator. Note this is essentially the same thin set
+seen on the isolated bench (12f95954 / 1610ff54 / 1e12ff54), so it is not an artifact
+of the tap: the HU's B_CAN output really is this small.
+
+CRIB SEARCH -- NEGATIVE, with real known strings
+------------------------------------------------
+Searched every ID's payload stream (whole frames, and dropping 1 or 2 leading bytes
+to allow for a sequence byte) for:
+  "Anthem of Valour" / "Imperial Age"   (CD)
+  "Rivalry"                             (iPod)
+  "Musia Totibadze" / "Tak gluppo" [Cyrillic original]  (iPod)
+in ASCII, UTF-8, UTF-16LE and UTF-16BE. NO HITS.
+(The decoder gained UTF-8 and UTF-16BE for this: a Cyrillic title would have been
+silently mangled to '?' by latin-1 and could never have matched.)
+The ASCII-density hunt found only coincidental hits -- single repeated bytes that
+happen to land in the printable range (0x30 '0', 0x20 space, 0x29 ')' from a counter).
+The segmented-message assembler found no ID with a sequence-counter first byte.
+
+WHERE THE TEXT ACTUALLY GOES: GA-Net
+-------------------------------------
+From the 15+ iMID connector pinout (IMID_15.pdf, Honda service manual, "MULTI-
+INFORMATION DISPLAY UNIT CONNECTOR A (32P), with display audio"):
+  A11  GA BUS-      GA-Net bus communication signal
+  A12  SH GA BUS    Shield for terminals No. 11 and No. 27   <- so A27 = GA BUS+
+  A15  B-CAN_L      Communication signal
+  A10  GND          Ground (G502)
+  A16  +B BACK UP   Power source for accessories
+Two observations:
+  * GA-Net is a SHIELDED DIFFERENTIAL PAIR (A11 / A27, shield A12). That is what you
+    build for a real data link, not for status bits.
+  * The iMID receives only B-CAN_L -- a SINGLE wire, with no B-CAN_H.
+So the display's only two candidate inputs are GA-Net and a single B-CAN wire, and
+B_CAN is now eliminated by measurement. GA-Net is the remaining candidate.
+Owner's argument, which this supports: it is not credible that the 15+ iMID (also
+fitted to 2012-14 Navi cars) showed no track text from this HU in CD/iPod/USB modes.
+The text exists; it simply is not on B_CAN.
+
+HONEST LIMIT OF THIS RESULT
+----------------------------
+This proves the HU does not BROADCAST track text on B_CAN unsolicited. It cannot
+strictly rule out a request/response scheme in which a B_CAN iMID asks and the HU
+replies -- and this car has the older DUET iMID, so nothing was present to ask.
+Two things argue against that loophole mattering:
+  * CAN is a broadcast bus; a transmitter needs no listener, so an HU that wanted to
+    publish text would simply publish it.
+  * The only B_CAN metadata serializers found in firmware (CANMsg_BCAN_METER_NAVI_RMD
+    at 0x412c58c4, CANMsg_BCAN_MET_CUSTOM at 0x412c5d70) build 11- and 12-byte
+    buffers -- far too small for a title string, and named like cluster status.
+
+CONSEQUENCES
+------------
+1. An external bridge CANNOT read now-playing off B_CAN. The "skip the firmware
+   patch" route is closed. See crv-duet-metadata-source-gap: the patch stands.
+2. The next target is GA-Net (A11/A27 at the iMID, shielded pair). Its physical layer,
+   bit rate and framing are all unknown and must be established before any protocol
+   work -- meter first, per the project's standing rule.
+3. The CD-crib method and the whole Pi/dongle capture rig are proven and reusable;
+   only the probe point changes.
