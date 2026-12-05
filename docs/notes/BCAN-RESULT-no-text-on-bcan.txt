@@ -2,8 +2,31 @@ RESULT: the 2015-16 CarPlay HU does NOT put now-playing text on external B_CAN
 ==============================================================================
 2026-12-05. This answers the question the B_CAN session existed to ask: "can an
 external bridge read track info off the wire, and thereby avoid patching HU
-firmware?" The answer is NO for B_CAN. The text goes somewhere else -- almost
-certainly GA-Net (evidence below).
+firmware?" The answer is NO for B_CAN.
+
+!! EVIDENCE GRADING -- READ THIS BEFORE RELYING ON ANYTHING BELOW !!
+The two claims in this note are NOT equally certain. Do not collapse them.
+
+  (A) MEASURED, high confidence:
+      The HU puts NO now-playing text on external B_CAN.
+      Direct observation of a good multi-node capture. Safe to build on.
+
+  (B) INFERRED BY ELIMINATION, never observed:
+      "Therefore the text is on GA-Net."
+      NOBODY HAS SEEN A SINGLE GA-NET BYTE ON THIS CAR. This is an
+      elimination argument, and it rests on two further assumptions:
+        i.  that the "with display audio" connector variant is the correct
+            table for this car (argued from its camera pins being absent --
+            that reasoning is itself inferential, not measured); and
+        ii. that the text must arrive on one of the iMID's own connector pins.
+      A possibility the elimination does NOT exclude: the iMID fetching data
+      over its own USB (connector B), which honda-imid-duet-re/reference/ga-net.md
+      raises for artwork -- the iMID is a genuine USB host on one-display cars.
+      IF A GA-NET CAPTURE LATER SHOWS NO TEXT, REVISIT (B), NOT (A).
+
+Everything in "THE CAPTURE", "THE HEAD UNIT'S ENTIRE B_CAN REPERTOIRE" and
+"CRIB SEARCH" below is category (A). Everything under "WHERE THE TEXT ACTUALLY
+GOES" is category (B).
 
 THE CAPTURE
 -----------
