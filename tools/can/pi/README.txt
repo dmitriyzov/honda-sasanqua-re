@@ -33,11 +33,21 @@ check 4 answers the one question that carries real risk.
 4. THE IMPORTANT ONE -- does the exact command we will use in the car work?
      sudo ip link set can0 up type can bitrate 125000 listen-only on
      ip -br link show can0
-     cat /sys/class/net/can0/can_bittiming/bitrate
-   The interface must come UP and the bitrate must read back exactly 125000.
-   This proves, at the desk, that the one real hazard (wrong bitrate / listen-only
-   unsupported) is not going to bite in the car. If listen-only is rejected here,
-   do NOT improvise in the car -- sort it out first.
+     ip -d link show can0
+   (Do NOT use /sys/class/net/can0/can_bittiming/bitrate -- that path is not
+   exposed by this driver/kernel. `ip -d link show` is authoritative.)
+   Required: state UP, "<LISTEN-ONLY>" now present in the brackets, and
+   "bitrate 125000". This proves at the desk that the one real hazard (wrong
+   bitrate / listen-only unsupported) will not bite in the car. If listen-only is
+   rejected here, do NOT improvise in the car -- sort it out first.
+
+   VERIFIED GOOD 2026-12-05 on the Jhoinrch RH-02 (usb id 1d50:606f):
+     can <LISTEN-ONLY> state ERROR-ACTIVE restart-ms 0
+       bitrate 125000 sample-point 0.875
+       tq 500 prop-seg 6 phase-seg1 7 phase-seg2 2 sjw 1 brp 24
+   The dongle's 48 MHz CAN clock divides 125000 exactly (384 tq, zero remainder),
+   so Honda's bit rate lands with 0.000% error at a textbook 87.5% sample point.
+   ERROR-ACTIVE is the healthy state (not error-passive, not bus-off).
 
 5. Is the receive path silent when it should be?
      candump can0        (Ctrl-C to stop)
@@ -46,14 +56,15 @@ check 4 answers the one question that carries real risk.
    With nothing wired to CANH/CANL, expect NOTHING. Frames appearing here would
    mean the pins are picking up noise.
 
-6. Full loopback self-test -- proves the whole TX/RX path with no bus at all.
-   Only if step 3 listed LOOPBACK as supported:
-     sudo ip link set can0 down
-     sudo ip link set can0 up type can bitrate 125000 loopback on
-     candump can0 &
-     cansend can0 12345678#DEADBEEF
-   You should see the frame echoed back. Then:
-     kill %1; sudo ip link set can0 down
+6. Loopback self-test -- DO NOT TRUST IT, and it is not worth doing.
+   The obvious test (bring can0 up with `loopback on`, candump in one shell,
+   cansend in another) CANNOT distinguish hardware loopback from SocketCAN's own
+   local echo: a CAN_RAW socket receives frames sent by OTHER sockets on the same
+   interface regardless of the hardware. Note the ECHO flag in can0's link flags.
+   So a frame appearing in candump proves nothing about the receive path.
+   There is no way to prove RX at the desk without a live bus. The first genuine
+   proof is the car, which is fine -- it is a 30-second check once there (see
+   PART 3) and costs nothing to fold into the trip.
 
 7. Error counters should be clean:
      ip -s -d link show can0
@@ -95,6 +106,14 @@ Before capturing, meter CAN_H and CAN_L to chassis with the car at ACC: both
 should idle near 2.5 V. If either reads ~0 V or ~12 V, fix that first -- two
 earlier wrong inference chains in this project both bottomed out at a ground
 fault.
+
+FIRST, prove the receive path (the one thing the bench cannot test). With the
+dongle wired and the car at ACC:
+    sudo ip link set can0 up type can bitrate 125000 listen-only on
+    candump can0
+Frames should pour in immediately. If NOTHING arrives, stop -- do not run the CD
+routine. Check the tap and the ground before anything else. If frames arrive, you
+have proven dongle + driver + bitrate + wiring end to end.
 
 Then, with the service armed, power the Pi and run the CD routine. WRITE DOWN the
 offsets from power-on; the change timeline is what identifies the carrying frame:
