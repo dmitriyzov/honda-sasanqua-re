@@ -126,8 +126,31 @@ This wins because it removes BOTH problem layers at once: no analog threshold is
 Linux natively). No wiring, no resistor, no soldering, no logic analyzer.
 
   Why it works on the Pi: gs_usb is a MAINLINE Linux driver and binds automatically
-  on kernel >= 5.14, so the dongle just enumerates as can0. Current Raspberry Pi OS
-  is far past that -- check with `uname -r` and update the image if it is older.
+  on kernel >= 5.14, so the dongle just enumerates as can0.
+
+  CAPTURE HOST PREPARED AND VERIFIED 2026-12-05 -- nothing left to do on the Pi:
+    * Board is a Pi 3 Model B v1.2 (not a 3 B+; same BCM2837, 64-bit capable, makes
+      no difference here). The owner also has a Pi 1 -- ARMv6, 32-bit only, slow;
+      use the 3.
+    * Flashed Raspberry Pi OS Lite 64-bit. NOTE the Lite images are NOT in Imager's
+      top-level OS list -- they are under "Raspberry Pi OS (other)" (newer Imager
+      presents that submenu as Full / Lite / Legacy).
+    * Enable SSH + set user/password/WiFi in Imager's settings screen BEFORE writing,
+      which makes the Pi headless. SSH gave "connection refused" on the first try:
+      that is NOT a misconfiguration -- first boot expands the filesystem and
+      reboots, and sshd only starts after that. "Refused" (host answered, nothing
+      listening yet) vs a timeout (host unreachable) is the distinction. Wait and
+      retry. Confirmed up as OpenSSH_10.0p2 Debian-7+deb13u4.
+    * Kernel: 6.18.65+rpt-rpi-v8 -- far past the 5.14 threshold.
+    * can-utils installed. NOTE `which can-utils` is EMPTY and that is correct --
+      can-utils is a package name; the commands are candump / cansend / cansniffer /
+      canplayer. Verify with `dpkg -s can-utils | grep ^Status`.
+    * gs_usb driver present and confirmed:
+      /lib/modules/6.18.65+rpt-rpi-v8/kernel/drivers/net/can/usb/gs_usb.ko.xz
+    The old Volumio card (Volumio 2.x, May 2019) is NOT usable for this: its rootfs
+    is a read-only squashfs appliance image (cmdline.txt: imgfile=/volumio_current.sqsh)
+    and its Debian base is long EOL with archived repos, so apt cannot install
+    can-utils. It was left intact on its own card as the rollback.
 
   Pins on the unit: CANH, CANL, GND, R120, BOOT.
     CANH -> HU connector CAN_H        R120 -> LEAVE UNCONNECTED
