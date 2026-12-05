@@ -22,10 +22,13 @@ check 4 answers the one question that carries real risk.
    can0 should exist, state DOWN. If can0 is missing but lsusb shows the device,
    the firmware is not candleLight/gs_usb -- stop and say so.
 
-3. What does the hardware actually support?
+3. What does the hardware look like?
      ip -d link show can0
-   Read the line listing supported ctrlmodes. We want LISTEN-ONLY there.
-   Also note the clock frequency and bittiming constants.
+   Note the clock frequency and the bittiming constants (tseg1/tseg2/sjw/brp).
+   CAVEAT: the flags in angle brackets after "can" are the CURRENTLY ENABLED
+   ctrlmodes, not the supported ones -- on a DOWN interface that list is empty and
+   tells you NOTHING about listen-only support. iproute2 does not print the
+   supported set. The only way to find out is step 4: try it.
 
 4. THE IMPORTANT ONE -- does the exact command we will use in the car work?
      sudo ip link set can0 up type can bitrate 125000 listen-only on
@@ -38,6 +41,8 @@ check 4 answers the one question that carries real risk.
 
 5. Is the receive path silent when it should be?
      candump can0        (Ctrl-C to stop)
+   RUN THIS ONLY AFTER STEP 4 HAS BROUGHT THE INTERFACE UP. "read: Network is
+   down" means can0 is still DOWN, not that anything is broken.
    With nothing wired to CANH/CANL, expect NOTHING. Frames appearing here would
    mean the pins are picking up noise.
 
