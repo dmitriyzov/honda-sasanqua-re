@@ -17,7 +17,18 @@ appear on the iMID the way the iPod source does.
 - Field mapping: title/artist/album/genre/composer → the five `f5` text blobs; time → the
   u32 group; HasArtwork → the bool; ReleaseDate → the date field.
 - **Text-slot order is unproven.** Settle it with a test build using a distinct marker per
-  slot, or a B-CAN capture.
+  slot, or a GA-Net capture (the physical iMID wire; **not** B-CAN — B-CAN was measured
+  empty of track text, see [notes/BCAN-RESULT-no-text-on-bcan.txt](notes/BCAN-RESULT-no-text-on-bcan.txt)).
+
+## Which wire reaches the iMID
+
+The WinCE side is **bus-agnostic**: every source stops at `RN_GADISP` (part `0x36`) on the
+**sub-CPU**, which alone decides and drives the physical wire to the iMID. Main-CPU firmware
+cannot name that wire. Bus **measurement** settles it: B-CAN carries no track text, so the
+text wire is **GA-Net**. The main CPU also exposes a GA-Net *slave-network* interface
+(`MiconMsg_GaNet*` in `MiconMsgLib.dll`: keys, slave enumeration, status, a generic data
+pipe) — separate from this text path. See
+[notes/GaNet-MiconMsgLib-and-BusAgnostic.txt](notes/GaNet-MiconMsgLib-and-BusAgnostic.txt).
 
 Supporting tables: `reference/AV-AudioSource-ID-Table.txt`,
 `reference/SubCPU-AVSource-to-Kind-Table.txt`,
