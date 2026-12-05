@@ -24,8 +24,10 @@ appear on the iMID the way the iPod source does.
 
 The WinCE side is **bus-agnostic**: every source stops at `RN_GADISP` (part `0x36`) on the
 **sub-CPU**, which alone decides and drives the physical wire to the iMID. Main-CPU firmware
-cannot name that wire. Bus **measurement** settles it: B-CAN carries no track text, so the
-text wire is **GA-Net**. The main CPU also exposes a GA-Net *slave-network* interface
+cannot name that wire. Bus **measurement** gives one half: B-CAN carries no track text; so
+**GA-Net** is the leading candidate *by elimination* — not yet observed (the iMID shows
+nothing today), and a GA-Net capture is the gating experiment. The main CPU also exposes a
+GA-Net *slave-network* interface
 (`MiconMsg_GaNet*` in `MiconMsgLib.dll`: keys, slave enumeration, status, a generic data
 pipe) — separate from this text path. See
 [notes/GaNet-MiconMsgLib-and-BusAgnostic.txt](notes/GaNet-MiconMsgLib-and-BusAgnostic.txt).

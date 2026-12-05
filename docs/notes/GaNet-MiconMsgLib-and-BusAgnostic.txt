@@ -41,14 +41,24 @@ FINDING 3 (the key architectural point) - WinCE is BUS-AGNOSTIC
   The WinCE main CPU never drives the iMID wire. It stops at GADISP on the
   sub-CPU. WHICH physical wire GADISP emits on (GA-Net vs B-CAN) is decided
   INSIDE the sub-CPU and is invisible to the main firmware. Therefore:
-    * Main-CPU firmware ALONE cannot prove GA-Net vs B-CAN for the text hop.
-    * That was settled by bus MEASUREMENT: B-CAN carries no track text
-      (BCAN-RESULT-no-text-on-bcan.txt) -> the text wire is GA-Net
-      (memory crv-ganet-is-the-text-bus).
+    * Main-CPU firmware ALONE cannot prove the hop is GA-Net, NOR that it is not
+      B-CAN. Bus-agnostic cuts both ways.
+    * ONE MEASURED fact exists: the HU does not broadcast track text on B-CAN
+      (BCAN-RESULT-no-text-on-bcan.txt - one good multi-node capture, CD+iPod
+      active, crib-negative in 4 encodings). "Therefore the text is on GA-Net"
+      is INFERENCE BY ELIMINATION, NEVER OBSERVED - no GA-Net byte has been seen
+      on this car, and the iMID currently shows NOTHING with this HU, which does
+      not confirm text is being sent. Grading per memory
+      crv-ganet-is-the-text-bus / crv-conclusion-discipline.
+    * Residual B-CAN loophole the measurement can't close: a request/response
+      scheme a B-CAN display would poll (this car's DUET iMID can't). Argued
+      against (not closed) by CAN being broadcast and the only B-CAN metadata
+      serializers building 11-12 byte, cluster-meter-sized buffers.
   CORRECTION of a stale assumption: Resona-Protocol-Phase1.txt (2026-11-11) wrote
-  "GADISP ... formats the B-CAN meter frames ... -> B-CAN -> iMID". That was a
-  guess, now superseded. The reconciliation: the WinCE side is bus-agnostic;
-  GADISP picks the wire, and measurement says it is GA-Net.
+  "GADISP ... formats the B-CAN meter frames ... -> B-CAN -> iMID". That guess is
+  superseded. Reconciliation: the WinCE side is bus-agnostic; GADISP picks the
+  wire; B-CAN is measured empty of text, so GA-Net is the leading (unobserved)
+  candidate - confirm with a GA-Net capture before building on it.
 
 FINDING 4 (VERIFIED) - CarPlay is a text dead-end regardless of the wire
   RN_ExtDispCarPlay (part 0x48) emits ONLY a 3-byte status
@@ -57,9 +67,19 @@ FINDING 4 (VERIFIED) - CarPlay is a text dead-end regardless of the wire
   wire is GA-Net or B-CAN, CarPlay metadata never enters the GADISP pipe.
 
 WHAT IT MEANS FOR THE PROJECT
-  * The iMID being a GA-Net slave is GOOD news: the HU already emits CD/iPod/USB
-    track text toward it via GADISP -> GA-Net. For those native sources, the iMID
-    should already show now-playing with no firmware change.
+  * IF the HU emits CD/iPod/USB text on GA-Net (unconfirmed), the heavy lifting is
+    already done in the HU for native sources, and the fix is to read that wire -
+    no firmware patch for CD/iPod/USB. But the iMID shows NOTHING today, so this
+    is unproven. The GATING EXPERIMENT is a GA-Net capture (A11/A27, analog/
+    comparator front end - NOT a logic analyzer, NOT the CAN dongle; GA-Net is
+    IEBus mode 0 at ~70-120 mV) with a CD/iPod playing known tracks, re-running
+    the crib search. Three outcomes to distinguish: (a) text IS on GA-Net and the
+    iMID just doesn't render it [owner's hypothesis]; (b) wrong framing for this
+    iMID variant; (c) no external text (e.g. it would ride the iMID's own USB,
+    connector B). Only the capture tells them apart.
+  * If (a): bridge reads GA-Net -> re-emits DUET -> iMID. This iMID renders DUET
+    (already WORKING ON THE CAR, memory crv-duet-decoded), so the end-game is a
+    GA-Net->DUET translator, not fixing the iMID firmware.
   * The problem is narrow and unchanged: CARPLAY specifically sends no text. The
     fix is still to make CarPlay's metadata ride an existing source's pipe
     (inject an RN_ExtDisp_iPod/_BTA/_AudioFile f5 while the hub f0 reports that
