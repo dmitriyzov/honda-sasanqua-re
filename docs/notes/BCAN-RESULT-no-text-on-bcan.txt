@@ -206,3 +206,45 @@ It is a GA-NET text iMID, with B-CAN present alongside for body signalling. This
 mistaken assumption is what aimed the whole investigation at B_CAN. Both halves of
 the conclusion now rest on evidence: B_CAN carries no text (measured), and GA-Net
 is the only other data bus the display has (full pinout).
+
+REUSABLE FINDINGS FROM THIS CAPTURE (beyond the text question)
+===============================================================
+The capture is a good, representative snapshot of this car's B_CAN and is worth
+keeping for other work. File: ~/Documents/CR-V Radio/CAN captures/
+bcan-car-session-cleaned.log (30,723 frames, 42 IDs, 218.7 s, car at ACC, HU on,
+CD then iPod then an attempted CarPlay switch).
+
+1. B_CAN ADDRESSING -- INFERRED (strong, but not proven)
+   Every observed 29-bit ID ends in one of six bytes, and the isolated-bench capture
+   (HU alone, nothing else powered) produced ONLY ids ending 0x54. The natural reading
+   is that the LAST BYTE OF THE ID IS THE SOURCE NODE:
+       0x54 = head unit      (confirmed by the bench capture: HU alone -> only 0x54)
+       0x10, 0x50, 0x57, 0x72, 0x96 = other modules (identities NOT established)
+   Grading: the 0x54 = HU mapping is well supported. The general "last byte = source"
+   rule is an inference from the pattern, not something that has been proven, and the
+   other five node identities are unknown. Verify before relying on it.
+
+2. BUTTON PRESSES ARE VISIBLE ON 12f95757 (node 0x57) -- MEASURED
+   Byte 1 pulses to a non-zero code for ~100-150 ms, then returns to 0:
+       t= 83.776 -> 83.935 s   code 0x7b
+       t= 94.486 -> 94.627 s   code 0x7b
+       t=115.207 -> 115.307 s  code 0x7b
+       t=187.769 -> 187.899 s  code 0x7d
+       t=188.009 -> 188.100 s  code 0x7d
+   The owner CONFIRMED these timings correspond to his track-change presses. So user
+   input IS readable off B_CAN, with a short-pulse encoding and at least two distinct
+   codes. Which physical control sends them (steering wheel vs dash panel) is NOT
+   established, and no code-to-function map exists yet.
+   WHY THIS MATTERS LATER: if the ESP32 bridge ever needs to know that the user pressed
+   next/prev -- e.g. to re-send now-playing promptly, or to drive its own UI -- it can
+   read it here. The B_CAN tap is cheap and already proven; this is a reason to keep
+   the dongle rather than shelve it.
+
+3. OTHER STATE-DEPENDENT IDs WORTH KNOWING -- MEASURED
+   0ef87372 (node 0x72) DLC 2: slow monotonic-ish counter 0x0429..0x0431 over minutes.
+       A physical quantity (temperature / fuel / odometer-like). Not identified.
+   12f85450 (node 0x50) DLC 8: changed twice, at t=9.2 s and t=39.2 s.
+   12f81010 (node 0x10) DLC 5: changed at t=214 s, i.e. right at shutdown.
+   1610ff50 ran only for the first 38 s; 1211ff50 appeared once at the very end.
+   These are candidates if ACC/ignition state or other body signals are ever needed
+   (e.g. for the camera exit-delay work, or to wake the bridge).
