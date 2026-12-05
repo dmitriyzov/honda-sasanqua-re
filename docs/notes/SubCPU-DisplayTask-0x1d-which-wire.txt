@@ -109,3 +109,50 @@ NEXT (all static, no car)
      builder - the on-wire field layout the GA-Net-decode session needs.
   3. Cross-check the CAN service task's message set = body/anti-theft, not display,
      to close the "could meter reach CAN via a message?" loophole positively.
+
+RESUME STATE (for a post-compact continuation of the callt/RTOS crack)
+----------------------------------------------------------------------
+HEADLESS INVOCATION (works on this machine):
+  ~/Downloads/ghidra_12.1.3_PUBLIC/support/analyzeHeadless \
+    "<firmware>/GhidraProjects" crv-bcan -process SYS_INF_subcpu.bin -noanalysis \
+    -scriptPath "<firmware>/GhidraScripts" -postScript <Script>.java <outfile> [args]
+  where <firmware> = ~/Documents/CR-V Radio/firmware . Use -noanalysis (analysis
+  already saved). Only ~/Downloads/ghidra_12.1.3_PUBLIC exists (no PATH ghidra).
+SCRIPTS WRITTEN this session (in firmware/GhidraScripts/, NOT in repo):
+  DecompAt(out,addrs) DisasmRange(out,start,end) Probe(out,addrs)
+  SfrScan(out) SfrByFunc(out) FindImm(out,tokens) Callers(out,addrs)
+  Chain(out,start,max) Chain2(out,start,max) FindCalltBase(out)
+  NOTE: most functions are callt THUNKS; decompile the thunked-to real body.
+CTBP BRUTE-FORCE CANDIDATES (FindCalltBase.java, >=10/13 idx -> func entries):
+  strongest (13/13): 0x88a90, 0x88b4c, 0x88b50, 0x88bb0 ; weaker: 0x88310/40/44,
+  0x88a8c. DISAMBIGUATE by checking indices KNOWN from decomp: FUN_0003aefc uses
+  callt 0x1c (reads CTBP+0x38); FUN_0003acf6 uses callt 0 and callt 0x1e;
+  FUN_00090ab6 (CAN) uses callt 1 (CTBP+2) and callt 0x1f (CTBP+0x3e);
+  FUN_0003960e uses callt 0x14 and 0x50. The right CTBP makes ALL of these resolve
+  to sane function entries. (callt here is mostly compiler/RTOS glue - reg
+  save/restore, critical sections, task yield - so many targets are tiny helpers.)
+KEY ADDRESSES:
+  display dispatcher by source id: FUN_0003981c (routes pcVar5[6]=AV source id ->
+    screen builders 0xf4c90/0xf938c/0xf3674/0xf1b4a/0x45f48/0x48640/0x113bf2).
+  display cmd ring: gp-0x6ecc (3-byte entries; head gp-0x14065, tail gp-0x14064).
+  post-to-task API family: FUN_00039712 (dest in byte0; special path for dest
+    0x1d via FUN_0003a03c), FUN_000cced8 (generic enqueue, 3 ring queues via table
+    DAT_ram_00022390[dest], sizes 0x1e/0x5a/0x32 at gp-0x8a0/-0xe40/-0x1160),
+    FUN_000d284c(task,group,msgid,buf,..,len), FUN_00039ee8/FUN_0003970a.
+  UART driver: FUN_0008c346 (callt service, no direct callers). outer case 6 =
+    UARTA0 @0xFFFFFA00 (TX 0xFFFFFA07), case 7 = UARTA1 @0xFFFFFA10 (TX 0xFFFFFA17);
+    inner op: send byte = 7 or 9 (writes TX reg = bVar6). UARTA1 baud via
+    FUN_0006d156(1,8): {CTL0 0x1e,CTL1 3,CTL2 0xcf} else {0x12,1,0x8a}.
+  CAN driver: 0x90ab6../0x90xxx (0x03FEC000 ch0 / 0x03FEC600 ch1); callt service.
+  GPIO bit-bang task candidate: FUN_0008dcca/0008dd2e (port 0xFFFFF408, status
+    0xFFFFFD9x) - alternative external-link driver, unconfirmed.
+PLAN TO BIND display->UART:
+  a. Pin CTBP (above) -> build callt index->target map (FindCalltBase already
+     prints it for a chosen base; add a dump).
+  b. Find the RTOS task-create/dispatch table -> task id -> task-body function and
+     its mailbox. The display consumers post to specific dest task ids
+     (FUN_00039712 byte0; FUN_000cced8 table DAT_ram_00022390). Identify the dest
+     task that then calls FUN_0008c346 with channel const 6 or 7 and op 7/9.
+  c. That channel = the iMID/GA-Net UART. Read its baud (needs peripheral clock
+     constant - search startup for the clock/PLL setup) and the frame builder for
+     field layout. Confirm against a real GA-Net bus capture.
