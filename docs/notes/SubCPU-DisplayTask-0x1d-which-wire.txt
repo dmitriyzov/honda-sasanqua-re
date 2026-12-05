@@ -1,0 +1,75 @@
+Sub-CPU display task 0x1d: which physical wire reaches the iMID?
+===============================================================
+2026-12-05 (Claude). Static analysis only; no firmware modified.
+Image: analysis/MEF_sections/SYS_INF_subcpu.bin  (V850:LE:32:default, VA = file
+offset + 0x14d00). Ghidra project: crv-bcan (analysis saved).
+Builds on SubCPU-Phase3.txt, SubCPU-iPod-Display-Disasm.txt,
+SubCPU-GADISP-CarPlay-Disasm.txt, and BCAN-RESULT-no-text-on-bcan.txt.
+
+THE QUESTION
+  The WinCE side is bus-agnostic: it hands now-playing text to GADISP on the
+  V850 sub-CPU (Resona notifies), and the sub-CPU alone drives the iMID wire.
+  So "is the iMID text on GA-Net or B-CAN?" is answerable from the SUB-CPU image
+  without any bus capture, by identifying the peripheral the display path writes.
+
+WHAT THE TRACE ALREADY SHOWS (verified in the saved decomp)
+  Every display frame funnels to ONE destination task, 0x1d:
+    * iPod/USB screen builder 0xf4c90 posts to task 0x1d via FUN_00039710(0x1d,..)
+      at least 6 times (SubCPU-iPod-Display-Disasm.txt: movea 0x1d,r0,r6 ; jarl
+      0x00039710).
+    * The CarPlay handler 0x48xxx does the same (movea 0x1d,.. ; jarl 0x39710),
+      interleaved with a field builder FUN_0004a3d4 that appends each field.
+    * FUN_00039710 / 0003970a / 00039712 are the "post to task" API (r6 = dest
+      task id). FUN_000d284c(0xb,10,..) is the DIFFERENT path back to the WinCE
+      main CPU (task 0xb = HMI/Resona comms). So task 0x1d is specifically the
+      DISPLAY/meter output task - the last software stop before the iMID wire.
+  => "GA-Net vs B-CAN" collapses to: WHAT PERIPHERAL DOES TASK 0x1d DRIVE?
+
+THE CONTRADICTION THIS RESOLVES
+  SubCPU-Phase3.txt (2026-11-11) labelled task 0x1d "probably the meter/B-CAN
+  comms task" and PREDICTED the iPod screen frames would appear on B-CAN; it even
+  proposed verifying with a B-CAN sniffer. That verification was later done:
+  BCAN-RESULT-no-text-on-bcan.txt - a good multi-node capture with CD+iPod active
+  - found NO track text on B-CAN, only three fixed HU meter/heartbeat messages.
+  The prediction was FALSIFIED. By modus tollens, task 0x1d is NOT the B-CAN
+  text path. "probably B-CAN" was an unverified guess; drop it.
+
+  INFERENCE (strong): task 0x1d drives the GA-Net (IEBus) display link, not
+  B-CAN. This now has two independent legs - the WinCE pinout elimination
+  (crv-ganet-is-the-text-bus) and this firmware trace+measurement - but it is
+  still INFERRED. Nobody has read task 0x1d's peripheral registers, and no GA-Net
+  byte has been observed on this car. Positive confirmation is the open step below.
+
+HOW TO POSITIVELY CONFIRM IT FROM FIRMWARE ALONE (needs Ghidra; crv-bcan project)
+  Goal: name the peripheral behind task 0x1d by its memory-mapped registers.
+  1. Find task 0x1d's body. Locate the RTOS task-create table (calls that pass a
+     task id + entry pointer; the id 0x1d will appear as an immediate). The entry
+     function is task 0x1d's main loop / message handler.
+  2. From that loop, follow writes down to the lowest-level transmit routine - the
+     one that does st.b/st.h/st.w into an SFR built with `movhi <hi>,r0,r1 ;
+     ... disp[r1]`. Collect those absolute addresses (the peripheral base).
+  3. Classify the peripheral by its register block:
+       * on-chip CAN (V850 FCAN/AFCAN): mask + message-buffer mailbox layout,
+         11/29-bit ID fields. If task 0x1d writes THIS -> it is B-CAN (would
+         contradict the measurement; re-examine).
+       * IEBus / GA-NET II: either an on-chip IEBus macro, or an external
+         uPD6708-class controller driven over CSI/clocked-serial (short fixed
+         command writes, a mode byte, broadcast/master-slave control). Honda uses
+         IEBus MODE 0. If task 0x1d writes THIS -> GA-Net, confirmed.
+       * SCIF/UART/CSI back to the main CPU: that would mean task 0x1d is NOT the
+         final emitter and the trace is mislocated - unlikely given 0xb is the
+         main-CPU path, but rule it out.
+  4. Cross-check: the sub-CPU also drives B-CAN for body/anti-theft, so a SEPARATE
+     CAN task must exist. Identifying the CAN task id and showing it != 0x1d is
+     corroborating evidence on its own.
+  Deliverables when done: the task 0x1d entry VA, the TX routine VA, the
+  peripheral base address + which controller, and the frame-build layout (from
+  FUN_0004a3d4 / the 0xf4c90 body) - which also gives the on-wire field order
+  for free, feeding the GA-Net decode the other session needs.
+
+WHY THIS MATTERS
+  This is the one step that answers GA-Net-vs-B-CAN from firmware, independently
+  of a (hard) GA-Net analog capture, and reconciles the static-vs-measured
+  tension. It is pure static RE of an image we already have loaded - no car, no
+  rig. Tooling note: this machine has no Ghidra or V850 objdump; the crv-bcan
+  project (built elsewhere) is where this runs.
