@@ -7,6 +7,10 @@ ghidra_12.1.3 (~/Downloads) + Temurin JDK; scripts in firmware/GhidraScripts/
 (Probe, SfrScan, SfrByFunc, FindImm, Callers, Chain, FindCalltBase - all new).
 Builds on SubCPU-Phase3.txt and BCAN-RESULT-no-text-on-bcan.txt.
 
+GA-Net hand-off (capture steps + resume state + decision tree) lives in the iMID
+repo: honda-imid-duet-re/docs/notes/GA-Net-HANDOFF.txt . RE scripts are committed
+at honda-sasanqua-re/tools/ghidra/ . This note is the detailed firmware trace.
+
 THE QUESTION
   The WinCE side is bus-agnostic: it hands now-playing text to GADISP on the
   V850 sub-CPU, which alone drives the iMID wire. Answer "GA-Net or B-CAN?" from
