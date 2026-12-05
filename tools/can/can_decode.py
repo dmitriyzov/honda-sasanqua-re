@@ -68,12 +68,14 @@ Usage:
     --loose         also keep frames whose CRC fails (rescues a marginal capture;
                     use only together with --crib, where a hit is still a hit).
     --ascii         hunt printable text per ID.
-    --changes       show per-ID payload-change timeline.
+    --changes       per-ID payload-change timeline PLUS segmented-message
+                    assembly (reassembles multi-frame text so a track change
+                    shows as one line, not ten).
     --crib TEXT     search for known text (repeatable).
     --dump ID       hex-dump all frames of one ID (hex, e.g. 12f95954).
     --max-seconds F stop after F seconds of capture (quick looks at huge files).
 """
-import sys
+import sys, re
 from collections import defaultdict, Counter
 
 POLY = 0x4599
@@ -334,6 +336,57 @@ def ascii_hunt(byid):
         print("  (no ASCII-dense payloads)")
 
 
+def assemble_report(byid, limit=10):
+    """Reassemble multi-frame text for IDs whose first byte is a sequence counter.
+
+    This is the payoff view. A segmented-text ID changes payload on EVERY frame
+    (the sequence byte differs), which drowns the raw change timeline. Grouping
+    frames into cycles and dropping the counter recovers the actual message, so a
+    track change shows up as ONE line instead of ten.
+    """
+    print("\nSEGMENTED-MESSAGE ASSEMBLY (IDs whose byte 0 looks like a sequence "
+          "counter):")
+    found = False
+    for idf, recs in sorted(byid.items(), key=lambda kv: -len(kv[1])):
+        recs = [(t, d) for t, d in recs if d]
+        if len(recs) < 4:
+            continue
+        seqs = [d[0] for _, d in recs]
+        if len(set(seqs)) < 3:
+            continue
+        # a counter must go back down at least once (it wraps per message)
+        if not any(seqs[i] <= seqs[i - 1] for i in range(1, len(seqs))):
+            continue
+        msgs, cur, t0 = [], [], None
+        for t, d in recs:
+            if cur and d[0] <= cur[-1][0]:
+                msgs.append((t0, b''.join(x[1:] for x in cur)))
+                cur, t0 = [], None
+            if t0 is None:
+                t0 = t
+            cur.append(d)
+        if cur:
+            msgs.append((t0, b''.join(x[1:] for x in cur)))
+        if len(msgs) < 2:
+            continue
+        distinct = len({m for _, m in msgs})
+        found = True
+        print(f"  {idf:08x}: {len(msgs)} assembled messages, {distinct} distinct")
+        prev, shown = None, 0
+        for t, m in msgs:
+            if m != prev:
+                pr = sum(1 for c in m if 32 <= c < 127) / max(1, len(m))
+                print(f"      t={t:8.3f}s  [{len(m):3d}B printable={pr:.2f}]  "
+                      f"{printable(m)[:88]}")
+                prev = m
+                shown += 1
+                if shown >= limit:
+                    print(f"      ... ({distinct - shown} more distinct)")
+                    break
+    if not found:
+        print("  (no ID has a sequence-counter-looking first byte)")
+
+
 def changes_report(byid, limit=12):
     print("\nPAYLOAD-CHANGE TIMELINE (correlate with when you changed track):")
     rows = []
@@ -356,6 +409,128 @@ def changes_report(byid, limit=12):
             print(f"      ... {nch - limit} more")
     if not any(r[0] for r in rows):
         print("  (no ID ever changed payload -- static bus, or degenerate capture)")
+
+
+CAN_ERR_FLAG = 0x20000000
+CAN_ID_MASK = 0x1FFFFFFF
+
+# candump -L  :  (1764012345.678901) can0 12F95954#F000000000000000
+RE_LOG = re.compile(
+    r'^\((\d+(?:\.\d+)?)\)\s+(\S+)\s+([0-9A-Fa-f]+)#(.*?)\s*$')
+# candump      :    can0  12F95954   [8]  F0 00 00 00 00 00 00 00
+RE_PLAIN = re.compile(
+    r'^\s*(?:\((\d+(?:\.\d+)?)\)\s+)?(\S+)\s+([0-9A-Fa-f]+)\s+'
+    r'\[(\d+)\]\s*(.*?)\s*$')
+
+
+def _parse_hashdata(d):
+    """Parse the part after '#' in candump log format. Returns (data, kind)."""
+    if d.startswith('#'):                 # CAN FD: ##<flags><hex>
+        body = d[1:]
+        return bytes.fromhex(body[1:]) if len(body) > 1 else b'', 'fd'
+    if d[:1] in ('R', 'r'):               # remote request, no payload
+        return b'', 'rtr'
+    d = d.replace(' ', '')
+    if len(d) % 2:
+        d = d[:-1]
+    try:
+        return bytes.fromhex(d), 'data'
+    except ValueError:
+        return b'', 'bad'
+
+
+def is_candump(path):
+    """True if the file looks like candump output rather than a Saleae CSV."""
+    with open(path, errors='replace') as f:
+        for _ in range(40):
+            line = f.readline()
+            if not line:
+                break
+            if line.startswith('Time[') or line.lower().startswith('time'):
+                return False
+            if RE_LOG.match(line) or RE_PLAIN.match(line):
+                return True
+    return False
+
+
+def load_candump(path, max_seconds=None):
+    """Read candump output. Returns (frames, n_error_frames, absolute_t0).
+
+    frames is [(t, id, ide, dlc, data)] with t RELATIVE to the first frame --
+    the Pi has no real-time clock, so absolute timestamps from an in-car capture
+    (no network at boot) are meaningless while relative ones are exact.
+    """
+    frames, nerr, t0 = [], 0, None
+    seq = 0
+    with open(path, errors='replace') as f:
+        for line in f:
+            m = RE_LOG.match(line)
+            if m:
+                ts, _iface, idhex, rest = m.groups()
+                data, kind = _parse_hashdata(rest)
+                dlc = len(data)
+            else:
+                m = RE_PLAIN.match(line)
+                if not m:
+                    continue
+                ts, _iface, idhex, dlcs, rest = m.groups()
+                data, kind = _parse_hashdata(rest.replace(' ', ''))
+                dlc = int(dlcs)
+            raw = int(idhex, 16)
+            if len(idhex) >= 8 and (raw & CAN_ERR_FLAG):
+                nerr += 1
+                continue
+            idf = raw & CAN_ID_MASK
+            ide = 1 if len(idhex) == 8 else 0
+            if ts is None:
+                t = seq * 0.001          # no timestamps: synthesise an order
+                seq += 1
+            else:
+                t = float(ts)
+                if t0 is None:
+                    t0 = t
+                t -= t0
+            if max_seconds is not None and t > max_seconds:
+                break
+            frames.append((t, idf, ide, dlc, data))
+    return frames, nerr, t0
+
+
+def analyse(frames, dump, do_changes, do_ascii, cribs, degenerate_check=True):
+    """Per-ID inventory plus the optional hunts. Shared by both input paths."""
+    byid = defaultdict(list)
+    for t, idf, ide, dlc, data in frames:
+        byid[idf].append((t, data))
+    print(f"distinct IDs = {len(byid)}")
+    for idf, recs in sorted(byid.items(), key=lambda kv: -len(kv[1])):
+        dlcs = Counter(len(d) for _, d in recs)
+        datc = Counter(d.hex() for _, d in recs)
+        tag = 'ext' if idf > 0x7ff else 'std'
+        print(f"  {idf:08x} ({tag}) n={len(recs):6d} dlc={dict(dlcs)} "
+              f"distinct={len(datc)} top={datc.most_common(2)}")
+    if byid and degenerate_check:
+        varying = sum(1 for recs in byid.values()
+                      if len({d for _, d in recs}) > 1)
+        if len(byid) <= 5 and varying == 0:
+            print("  !! DEGENERATE CAPTURE: few IDs and not one of them ever changes its")
+            print("     payload. That is the signature of a node with NO PEER on the bus:")
+            print("     nothing ACKs its frames, so it retransmits one message forever and")
+            print("     goes error-passive. You cannot sniff an isolated CAN transmitter.")
+            print("     Capture with the HU connected to the real in-car bus instead.")
+    if byid and len(byid) <= 5:
+        print("  (note: a real in-car B_CAN segment carries DOZENS of IDs. A handful "
+              "means\n   the tap or the bitrate is wrong, or the HU is off the bus.)")
+    if dump is not None:
+        print(f"\nDUMP of ID {dump:08x}:")
+        for t, d in byid.get(dump, []):
+            print(f"  t={t:8.3f}s  {d.hex():16s}  {printable(d)}")
+    if do_changes:
+        changes_report(byid)
+        assemble_report(byid)
+    if do_ascii:
+        ascii_hunt(byid)
+    if cribs:
+        crib_search(byid, cribs)
 
 
 def main():
@@ -394,6 +569,31 @@ def main():
             max_t = float(args[k + 1]); k += 2
         else:
             k += 1
+    # --- candump log (Pi + USB-CAN dongle) takes a completely different path:
+    #     the dongle already decoded CAN in hardware, so there is no bit stream,
+    #     no threshold problem and no PHY report. Straight to the analysis. ---
+    if is_candump(path):
+        frames, nerr, abs_t0 = load_candump(path, max_t)
+        if not frames:
+            print("candump log parsed but contained no frames"); return
+        span = frames[-1][0] - frames[0][0]
+        print(f"candump log: {len(frames)} frames over {span:.1f}s "
+              f"({len(frames) / max(span, 1e-9):.0f}/s)")
+        if abs_t0:
+            print(f"  (timestamps shown RELATIVE to the first frame. The Pi has no "
+                  f"real-time clock,\n   so an in-car absolute start time of "
+                  f"{abs_t0:.0f} is probably wrong -- relative is exact.)")
+        if nerr:
+            print(f"  !! {nerr} ERROR FRAMES in this log. A healthy listen-only capture")
+            print("     has ZERO. Two causes, both worth fixing before trusting anything:")
+            print("     1. BITRATE MISMATCH -- B_CAN is 125000. A controller at the wrong")
+            print("        bitrate misreads every frame AND transmits error frames onto")
+            print("        the car's bus, which can disturb it.")
+            print("     2. The interface was NOT in listen-only mode (listen-only never")
+            print("        emits error frames). Re-run with 'listen-only on'.")
+        analyse(frames, dump, do_changes, do_ascii, cribs, degenerate_check=False)
+        return
+
     names = channel_names(path)
     if chan is None:
         chan, trans = busiest_channel(path)
@@ -410,35 +610,7 @@ def main():
     span = len(bits) * bit
     label = "frames (LOOSE: CRC not enforced)" if loose else "CRC-valid frames"
     print(f"{label} = {len(frames)}  ({len(frames) / max(span, 1e-9):.0f}/s)")
-    byid = defaultdict(list)
-    for t, idf, ide, dlc, data in frames:
-        byid[idf].append((t, data))
-    print(f"distinct IDs = {len(byid)}")
-    for idf, recs in sorted(byid.items(), key=lambda kv: -len(kv[1])):
-        dlcs = Counter(len(d) for _, d in recs)
-        datc = Counter(d.hex() for _, d in recs)
-        tag = 'ext' if idf > 0x7ff else 'std'
-        print(f"  {idf:08x} ({tag}) n={len(recs):6d} dlc={dict(dlcs)} "
-              f"distinct={len(datc)} top={datc.most_common(2)}")
-    if byid:
-        varying = sum(1 for recs in byid.values()
-                      if len({d for _, d in recs}) > 1)
-        if len(byid) <= 5 and varying == 0:
-            print("  !! DEGENERATE CAPTURE: few IDs and not one of them ever changes its")
-            print("     payload. That is the signature of a node with NO PEER on the bus:")
-            print("     nothing ACKs its frames, so it retransmits one message forever and")
-            print("     goes error-passive. You cannot sniff an isolated CAN transmitter.")
-            print("     Capture with the HU connected to the real in-car bus instead.")
-    if dump is not None:
-        print(f"\nDUMP of ID {dump:08x}:")
-        for t, d in byid.get(dump, []):
-            print(f"  t={t:8.3f}s  {d.hex():16s}  {printable(d)}")
-    if do_changes:
-        changes_report(byid)
-    if do_ascii:
-        ascii_hunt(byid)
-    if cribs:
-        crib_search(byid, cribs)
+    analyse(frames, dump, do_changes, do_ascii, cribs)
 
 
 if __name__ == '__main__':

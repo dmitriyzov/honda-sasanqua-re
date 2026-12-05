@@ -1,0 +1,25 @@
+# systemd unit for unattended in-car B_CAN capture. See bcan-capture.sh.
+# Install:  sudo cp bcan-capture.sh /usr/local/sbin/
+#           sudo cp bcan-capture.service /etc/systemd/system/
+#           sudo systemctl daemon-reload
+# Arm it the evening before:   sudo systemctl enable bcan-capture
+# Disarm when done:            sudo systemctl disable bcan-capture
+# (Leaving it enabled just means every boot writes another log; harmless, but
+#  it will slowly fill the card.)
+[Unit]
+Description=B_CAN listen-only capture (CR-V head-unit reverse engineering)
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/bcan-capture.sh
+# SIGINT so candump closes its output cleanly instead of being killed mid-line
+KillSignal=SIGINT
+TimeoutStopSec=20
+Restart=no
+# Uncomment to override defaults:
+# Environment=BCAN_MAX_SECONDS=300
+# Environment=BCAN_BITRATE=125000
+
+[Install]
+WantedBy=multi-user.target
