@@ -14,12 +14,16 @@ THE QUESTION
   GUESSED B-CAN; the B-CAN bus capture then found NO text, falsifying that guess.
 
 METHOD NOTE (reusable)
-  callt in this image is CA850 compiler/RTOS glue (register save/restore,
-  critical sections, service dispatch) - even the CAN driver uses it - so the
-  decompiler shows indirect "(*(code*)(CTBP+..))()" calls that DON'T lead to
-  peripherals. Every REAL peripheral access is a direct load/store. So the
-  decisive map is "which function directly touches which SFR" (SfrScan/SfrByFunc),
-  not call-graph following.
+  callt in this image is PURELY CA850 compiler glue - function prologue/epilogue
+  (register save + frame setup / restore + return), NOT service dispatch. PROVEN
+  in ROUND 3: 4636 callt sites, 58 distinct indices, and the index histogram is
+  paired save/restore (idx N count ~= idx N+0x1e count: 0x00:568/0x1e:565,
+  0x01:873/0x1f:862, 0x02:250/0x20:250, ...). So the decompiler's indirect
+  "(*(code*)(CTBP+..))()" calls are just the inlined prolog/epilog and DON'T lead
+  anywhere. The earlier "callt service dispatch" framing was WRONG. Every REAL
+  peripheral access is a direct load/store; the indirection that hides driver
+  callers is a FUNCTION-POINTER / RTOS-mailbox dispatch, not callt. Decisive map
+  is still "which function directly touches which SFR" (SfrScan/SfrByFunc).
 
 PERIPHERAL MAP (direct SFR accesses; MEASURED from the image)
   * CAN (Renesas FCAN macro): channel 0 at 0x03FEC000, channel 1 at 0x03FEC600
@@ -112,6 +116,9 @@ NEXT (all static, no car)
 
 RESUME STATE (for a post-compact continuation of the callt/RTOS crack)
 ----------------------------------------------------------------------
+[SUPERSEDED by ROUND 3 above: the callt table was cracked and found to be pure
+ compiler glue, so the "crack callt -> find TX task" plan is retired. The UART map
+ and A1=iMID finding are in ROUND 3. Kept below for the headless setup + scripts.]
 HEADLESS INVOCATION (works on this machine):
   ~/Downloads/ghidra_12.1.3_PUBLIC/support/analyzeHeadless \
     "<firmware>/GhidraProjects" crv-bcan -process SYS_INF_subcpu.bin -noanalysis \
@@ -156,3 +163,85 @@ PLAN TO BIND display->UART:
   c. That channel = the iMID/GA-Net UART. Read its baud (needs peripheral clock
      constant - search startup for the clock/PLL setup) and the frame builder for
      field layout. Confirm against a real GA-Net bus capture.
+
+ROUND 3 (2026-12-05, post-compact): callt cracked, full UART map, A1 = iMID wire
+--------------------------------------------------------------------------------
+New scripts this round (firmware/GhidraScripts/, NOT in repo): CalltSolve (collect
+every callt imm + brute-force CTBP), ChannelScan (per-HAL-call-site UART channel
+from the r6 immediate), FindCTBP (ldsr scan - Ghidra's V850 doesn't model CTBP).
+
+(1) callt = compiler prolog/epilog glue, NOT dispatch. See METHOD NOTE above.
+    This RETIRES the whole "crack the callt service table to find the TX task"
+    plan - callt never severed the graph. The real severance is the RTOS mailbox
+    + function-pointer dispatch (drivers have exactly one caller: a thunk).
+
+(2) FULL UART HAL MAP - FUN_0008c346(channel=r6, op=r7, arg=r8, databyte=r9).
+    Decompiled every outer-switch case (MEASURED from the image):
+      ch 1  -> CSIB-style clocked serial @ 0xFFFFFD90 (data FD90, CTL0 FD92,
+               mode FD94, status FD96, flags FD9A). NOT an async UART.
+      ch 2  -> FALLS THROUGH to ch 3 (shares its body).
+      ch 3  -> CSIB-style clocked serial @ 0xFFFFFDB0 (data FDB0.. stride 0x20).
+      ch 6  -> UARTA0 @ 0xFFFFFA00. CTL0=0xf2 => 8N1. CTL1=3, CTL2=0xcf.
+      ch 7  -> UARTA1 @ 0xFFFFFA10. CTL0 = 0x1e|0xc0 => 8E1, OR 0x12 => 8N1
+               (runtime choice, see (4)). TX 0xFFFFFA17, RX 0xFFFFFA16.
+      ch 8  -> UARTA2 @ 0xFFFFFA20. CTL0=0xfe => 8E1. CTL1=0, CTL2=0x8a (~12x
+               faster than ch7's 8E1 mode). TX 0xFFFFFA27.
+      ch 9  -> UARTA3 @ 0xFFFFFA30. CTL0=0x12 => 8N1. TX 0xFFFFFA37.
+    op codes: 0/1=init+configure, 7&9=send byte (writes TXB=databyte), 0xb=read
+    RXB, 0xc/d/e=interrupt enable/clear, 0x18=read status. So 4 async UARTs
+    (A0 8N1, A1 8E1-or-8N1, A2 8E1-fast, A3 8N1) + 2 CSIB clocked-serial links.
+
+(3) WHICH CHANNEL IS THE iMID? -- CAREFUL, two candidate buses, do not conflate:
+    The display-audio iMID bus is GA-Net = NEC IEBus mode 0 (~4 kbit/s, special
+    signaling), NOT a standard async UART (see crv-ga-net memory). The 2012-14
+    DUET iMID bus is async serial 19200 8E1 (see crv-duet-decoded). The sub-CPU has
+    BOTH kinds of peripheral, so match each finding to the right one:
+    * UARTA1 (ch 7) 8E1 mode == the DUET ASYNC format, not GA-Net. 8E1 is
+      distinctive: only A1 (slow, CTL1=3/CTL2=0xcf = A0's divisor) and A2 (fast)
+      do 8E1; A1 is the only 8E1 channel at the slow/DUET-class baud. So A1 is very
+      likely the DUET-format serial port (iMID A13/A29 on DUET variants). NOTABLE:
+      the main-CPU WinCE has NO DUET support (string search), yet the sub-CPU
+      retains a config-gated 8E1 serial output -> the HU may be able to emit
+      DUET-format now-playing if config item 8 enables it (see (4)). This is the
+      strongest project lead. INFERRED (format match), NOT a traced edge, and NOT
+      yet bound to a physical connector pin.
+    * GA-Net / IEBus (the display-audio iMID's actual bus) is NOT a UARTA. Its
+      sub-CPU driver is one of the NON-UART serials: the CSIB clocked-serial blocks
+      (ch 1 @ FD90, ch 2/3 @ FDB0) or the GPIO bit-bang task (FUN_0008dcca toggling
+      0xFFFFF408, timed). These are the GA-Net candidates and are NOT yet run down.
+      The big framed-packet driver (0xa5xxx-0xa7xxx: length-prefixed TX with op-0xb
+      readback/ACK) drives CSIB ch 2 -- a plausible GA-Net/inter-module path, keep
+      on the list rather than dismiss.
+    * A2 (fast 8E1) is likely a main-CPU / inter-module link.
+
+(4) CONFIG SWITCH for A1 format/baud (potentially the whole bug). Disassembled
+    FUN_0006d116 (real body behind FUN_0006d156): it is a config-table reader -
+      FUN_0006d156(cat, item) = byte[ gp-0x5e98 + item*2 + (cat==1?0 : cat==2?1) ]
+    HAL ch7 init calls FUN_0006d156(1,8): if ==1 -> A1 = 8E1 {CTL0 0x1e,CTL1 3,
+    CTL2 0xcf}; else -> A1 = 8N1 {0x12,1,0x8a} (and a ~6x faster baud). So UARTA1's
+    parity+baud are chosen by a RAM config/variant parameter (table @ gp-0x5e98,
+    item 8), almost certainly loaded from the HU's coding/variant at startup.
+    IMPLICATION (hypothesis, testable): if this unit is coded for a non-DUET iMID,
+    A1 comes up 8N1 and a DUET iMID silently ignores it -> "iMID shows nothing".
+
+(5) STILL OPEN (honest):
+    * Which sub-CPU peripheral drives the PHYSICAL GA-Net (IEBus) pins: a CSIB
+      block or the bit-bang task - not yet run down. (A1 is the DUET-format port,
+      a different bus.)
+    * Direct static edge display-task(0x1d) -> any TX channel. Severed by the RTOS
+      mailbox; A1 (ch7) has NO call site with a literal channel (all dynamic), so
+      its driver holds the channel in a variable. Proving the edge needs the RTOS
+      task table (dest 0x1d ring -> task body -> HAL channel). Not closed.
+    * Absolute baud: needs the peripheral clock fXX (not yet read from startup).
+      Relative fact is solid: A1-8E1 baud == A0 baud.
+    * Current value of config item 8 on THIS unit (EEPROM/coding) - not in image.
+    * Whether A1 is physically wired to the iMID connector at all on this HU.
+
+(6) BEST NEXT STEP is now a BENCH check, not more static RE (cheap + definitive):
+    with the HU playing, (a) analog-probe the iMID GA-Net pair (A11/A27) per the
+    GA-Net method - that is the display-audio iMID's real bus; and (b) scope the
+    HU's DUET-pin serial (and look for any async 8E1 line) to see if A1 is emitting
+    DUET-format now-playing. If an 8E1 DUET stream is present, a DUET iMID should
+    render it and the bridge may be trivial; if only GA-Net/IEBus is active, the
+    non-UART driver in (5) is the target. Either capture gives real frame bytes to
+    compare with the 3-byte {code,data,group} display protocol in FUN_0003a03c.
