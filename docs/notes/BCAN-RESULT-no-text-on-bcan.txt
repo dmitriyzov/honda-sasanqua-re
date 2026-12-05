@@ -160,12 +160,40 @@ NEXT STEPS (physical layer FIRST, per the standing rule)
        logic 1 and >=120 mV for logic 0, while a Saleae digital threshold is over a
        volt. An earlier draft of this note recommending "the Saleae analyzer as used
        for DUET" was WRONG.
-     * Free first step: the Saleae's ANALOG mode on A11/A27 to see the real swing.
-       If it is ~100 mV, add an LM339/LM393 comparator at ~70 mV (or a Renesas
-       HA12240). NEVER an RS-485 receiver (MAX485, SN65HVD11): their +-200 mV
-       threshold sits ABOVE the 120 mV logic-0 level.
+     * The ga-net.md reference says "free first step: the Saleae's ANALOG mode".
+       THAT IS NOT AVAILABLE ON THIS OWNER'S HARDWARE -- his analyzer is an FX2 /
+       Saleae-Logic-1 CLONE: digital only, no analog channels at any price, fixed
+       ~1.4-1.5 V threshold. Genuine Saleae Logic 4/8/Pro have analog; clones never
+       do. The RPi3 (3.3 V CMOS, no useful ADC) and the USB-CAN dongle (IEBus is not
+       CAN) do not help either.
+     * NEVER an RS-485 receiver (MAX485, SN65HVD11): their +-200 mV threshold sits
+       ABOVE the 120 mV logic-0 level. LM339/LM393 at ~70 mV, or a Renesas HA12240.
      * These are low-voltage signal lines and are safe to probe, unlike DUET_CONT.
    The CANable dongle is the wrong instrument -- GA-Net is not CAN.
+
+   ATTACK ORDER (revised 2026-12-05 after the owner asked "why not get an ESP32 right
+   away instead of a $70+ tool?" -- he was right; an earlier "buy a 2-channel scope,
+   that's it" was TOO STRONG. A scope is INSURANCE, NOT A PREREQUISITE):
+     1. DMM, FREE, do this first. A11/A27 to chassis at ACC: confirms the right pins,
+        that they are alive and not at 0 V or 12 V, and gives the COMMON-MODE voltage
+        that both later steps need. GA-Net's common mode is UNKNOWN here; if it falls
+        outside 0-3.3 V the ADC path needs a divider and the comparator needs care.
+     2. ESP32 + LM393 + a TRIMPOT on the comparator reference, ~$15. Sweep the
+        threshold until bits appear -- a search substituting for a measurement. This
+        is the BRIDGE'S REAL FRONT END, not a throwaway test rig. The ESP32 needs a
+        comparator ANYWAY: its 3.3 V CMOS GPIOs are as blind to 120 mV as the
+        analyzer is. After that its job is easy -- 162 us bits are glacial and the
+        RMT peripheral is built for capturing pulse trains. ADC1 can also take a
+        crude analog look (10-50 kSa/s is plenty; ~0.8 mV/LSB makes 120 mV ~150
+        counts) -- rough, because ESP32 ADCs are noisy and nonlinear, but enough for
+        go/no-go. ADC2 is unusable while WiFi is on.
+     3. Scope ONLY IF STUCK. What it actually buys is DISAMBIGUATION: if nothing
+        appears you otherwise cannot distinguish wrong-pins from wrong-threshold from
+        idle-bus from miswired from dead-input -- the same ambiguity that cost two
+        failed B_CAN captures. If bought: 2 channels, >=10-20 mV/div, A-B math.
+        Bandwidth is irrelevant (~6 kHz signal); vertical sensitivity is the only
+        spec that decides it, and 2 channels matter because probing one leg of a
+        differential pair single-ended may show nothing.
 4. Re-run the same CD/iPod crib method once frames are readable. The method and the
    crib strings are proven; only the probe point and the front end change.
 5. This note's pinout evidence INDEPENDENTLY CONFIRMS that session's finding that the
