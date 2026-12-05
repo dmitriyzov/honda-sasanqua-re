@@ -54,12 +54,14 @@ INFORMATION DISPLAY UNIT CONNECTOR A (32P), with display audio"):
   A15  B-CAN_L      Communication signal
   A10  GND          Ground (G502)
   A16  +B BACK UP   Power source for accessories
-Two observations:
-  * GA-Net is a SHIELDED DIFFERENTIAL PAIR (A11 / A27, shield A12). That is what you
-    build for a real data link, not for status bits.
-  * The iMID receives only B-CAN_L -- a SINGLE wire, with no B-CAN_H.
-So the display's only two candidate inputs are GA-Net and a single B-CAN wire, and
-B_CAN is now eliminated by measurement. GA-Net is the remaining candidate.
+Observation: GA-Net is a SHIELDED DIFFERENTIAL PAIR (A11 / A27, shield A12).
+CORRECTION (2026-12-05, same day): an earlier draft of this note claimed the iMID
+receives only B-CAN_L as a single wire, and argued from that. THAT WAS WRONG -- it
+was written from page 1 before pages 2-3 were read. A31 is B-CAN_H, so the iMID has
+a full B-CAN differential pair (A15 L + A31 H) in BOTH connector variants. The
+conclusion is unaffected, because B_CAN is eliminated by MEASUREMENT (the HU emits
+three fixed messages and no text), not by counting pins. Do not reuse the pin-count
+argument.
 Owner's argument, which this supports: it is not credible that the 15+ iMID (also
 fitted to 2012-14 Navi cars) showed no track text from this HU in CD/iPod/USB modes.
 The text exists; it simply is not on B_CAN.
@@ -132,3 +134,32 @@ NEXT STEPS (physical layer FIRST, per the standing rule)
    the deglitch discipline that the DUET work established.
 4. Re-run the same CD/iPod crib method once frames are readable. The method and the
    crib strings are proven; only the probe point changes.
+
+ALL 32 PINS ACCOUNTED FOR -- THE ELIMINATION IS AIRTIGHT
+---------------------------------------------------------
+Display-audio variant (the one matching this car), complete:
+  A6 AUDIO REMOTE SW, A7 TFT INFO, A10 GND, A11 GA BUS-, A12 SH GA BUS,
+  A15 B-CAN_L, A16 +B BACK UP, A23 REMOTE SW GND, A27 GA BUS+, A31 B-CAN_H,
+  A32 GA SYS ON. EVERYTHING ELSE IS "Not used" -- including A13/A29/A30 (DUET),
+  A8/A9/A24/A25/A26 (GA audio) and all the camera pins.
+The normal-audio variant adds DUET RX/TX/CONT, the GA analog audio pairs, and the
+camera pins.
+
+So on this car's iMID variant there are EXACTLY TWO data buses: GA-Net (A11/A27)
+and B-CAN (A15/A31). Everything else is power, ground, switch input or unused.
+B-CAN is eliminated by direct measurement. Therefore the now-playing text is on
+GA-NET. No candidates remain.
+
+Corroboration: the display-audio variant also has NO camera pins, which matches the
+project's existing model that the camera follows the SCREEN (display-audio car ->
+camera on the HU, so the iMID does not need it). That the camera pins fall out
+correctly is independent evidence this is the right variant table for this car.
+
+CORRECTION TO AN OLDER PROJECT BELIEF
+--------------------------------------
+crv-carplay-imid-design and related notes describe the 2015-16 setup as the
+"B_CAN text iMID" and treat B_CAN as the display's text transport. THAT IS WRONG.
+It is a GA-NET text iMID, with B-CAN present alongside for body signalling. This
+mistaken assumption is what aimed the whole investigation at B_CAN. Both halves of
+the conclusion now rest on evidence: B_CAN carries no text (measured), and GA-Net
+is the only other data bus the display has (full pinout).
