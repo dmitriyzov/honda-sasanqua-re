@@ -127,13 +127,33 @@ NEXT STEPS (physical layer FIRST, per the standing rule)
    A11/A27, shield A12). Needed: the HU connector pinout.
 2. METER both lines to chassis at ACC before any capture, and record idle voltages.
    Do not theorise about framing until the physical layer is measured.
-3. GA-Net's physical layer, bit rate and framing are ALL UNKNOWN here. Do not assume
-   it is CAN: it is a shielded differential pair, which could be RS-485-like or
-   something proprietary. The CANable dongle is probably the WRONG tool -- the Saleae
-   analyzer (as used for DUET) is the likely instrument, at a high sample rate, with
-   the deglitch discipline that the DUET work established.
+3. GA-Net's physical layer is ALREADY CHARACTERISED by the parallel firmware session --
+   do NOT re-derive it. Read honda-imid-duet-re/reference/ga-net.md first. The short
+   version, which corrects what an earlier draft of this note said:
+     * GA-Net is Honda GA-NET II riding on NEC IEBus (uPD6708), Honda uses MODE 0:
+       ~3.9-4.1 kbit/s, 16 data bytes max per frame. Bits are ~162 us, so sample rate
+       is a non-issue. It is SLOWER than DUET, not faster.
+     * A BARE LOGIC ANALYZER ON THE PAIR SEES NOTHING. IEBus signalling is <=20 mV for
+       logic 1 and >=120 mV for logic 0, while a Saleae digital threshold is over a
+       volt. An earlier draft of this note recommending "the Saleae analyzer as used
+       for DUET" was WRONG.
+     * Free first step: the Saleae's ANALOG mode on A11/A27 to see the real swing.
+       If it is ~100 mV, add an LM339/LM393 comparator at ~70 mV (or a Renesas
+       HA12240). NEVER an RS-485 receiver (MAX485, SN65HVD11): their +-200 mV
+       threshold sits ABOVE the 120 mV logic-0 level.
+     * These are low-voltage signal lines and are safe to probe, unlike DUET_CONT.
+   The CANable dongle is the wrong instrument -- GA-Net is not CAN.
 4. Re-run the same CD/iPod crib method once frames are readable. The method and the
-   crib strings are proven; only the probe point changes.
+   crib strings are proven; only the probe point and the front end change.
+5. This note's pinout evidence INDEPENDENTLY CONFIRMS that session's finding that the
+   DUET/GA-Net split is CONFIGURATION, not model year: the same 15+ iMID part has a
+   "with display audio" variant (GA-Net, DUET pins Not used) and a "with normal audio"
+   variant (DUET present). Two different routes, same conclusion.
+6. What this B_CAN capture adds to that session's artwork hunt: it eliminates B_CAN for
+   TEXT by direct measurement, with the first GOOD B_CAN capture taken on this project
+   (42 IDs, multi-node, listen-only, HU live on the bus). That session's note warns the
+   owner's EARLIER B-CAN captures were bad and must not be cited -- this one supersedes
+   them, and is a separate line of evidence from its physical-ablation result.
 
 ALL 32 PINS ACCOUNTED FOR -- THE ELIMINATION IS AIRTIGHT
 ---------------------------------------------------------
