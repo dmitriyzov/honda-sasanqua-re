@@ -92,6 +92,67 @@ HOW TO CLOSE IT (bounded, NOT the RTOS-wall reconstruction)
      be the big sustained burst right after a track change, distinct from the small
      text frames.
 
+================================================================================
+ROUND 2 (2026-12-05, same day): decompiled MiconMsgLib.dll - structure + IDs
+================================================================================
+Imported MiconMsgLib.dll (SH4 PE, 659 KB) into a NEW Ghidra project crv-wince
+(separate from the V850 crv-bcan). Walked MSVC RTTI by raw memory scan (Ghidra's
+reference DB misses undefined pointers): name string -> TypeDescriptor(name-8) ->
+BaseClassDescriptor / ClassHierarchyDescriptor -> CompleteObjectLocator (pTD@+0xC,
+pCHD@+0x10) -> vftable (= word after the slot that points to the COL) -> ctor
+(code whose literal pool holds the vftable VA). Scripts: RttiWalk.java (new),
+FindValue.java, DumpPtrs.java, DisasmRange.java, DecompAt.java (all committed under
+tools/ghidra/). Addresses are for THIS build of MiconMsgLib.dll.
+
+VFTABLES / CLASSES located (MEASURED):
+  USBArtworkFormatInfo       TD 41a22c00  COL 41a0224c  vftable 419e8dbc
+  USBArtworkImageInfoImage   TD 41a22d18  COL 41a02428  vftable 419e8e50
+  USBArtworkImageInfoData    TD 41a28ed8  COL 41a0a55c  vftable 419f1d68
+
+MESSAGE ID = 3 header bytes set by each ctor right after the vtable ptr, at object
+offsets +4/+5/+6 (MEASURED, read from the ctor disassembly):
+  group(+4)  subid(+5)  (+6)
+  0x27       0x10       0x00   <- USBArtworkFormatInfo   ctor FUN_419b7058
+  0x27       0x12       0x00   <- USBArtworkImageInfoImage ctor FUN_419b7378
+  0x27       0x12       0x00   <- USBArtworkImageInfoData ctor FUN_419ddba0
+  => The USB-artwork MiconMsg GROUP is 0x27. subid 0x10 = format, 0x12 = image.
+     Image and ImageData share 0x27/0x12 (two representations of the same wire msg:
+     the Image descriptor + its raw-byte Data payload). INFERRED-strong that
+     {group,subid} = {0x27,0x12} is the on-wire SCIF transport id; it is a
+     class-specific constant shared across the artwork family, exactly a
+     {category,id} message tag.
+
+IMAGE IS CHUNKED (MEASURED from USBArtworkImageInfoData methods; object layout
+  +0x8 work ptr, +0xC buffer base, +0x10 length, +0x14 capacity):
+  - Init/reset  FUN_419dd988: allocate 0x100 (256) bytes; buf[0]=1; length=5;
+    capacity=256. => the message buffer is 256 bytes: a 5-BYTE HEADER + up to 251
+    bytes of image payload.
+  - SetData(ptr,size) FUN_419dd9d4: alloc (>=5), memcpy size bytes, length=size.
+  - Serialize  FUN_419dd944: emit the 5 header bytes, then memcpy (length-5) payload
+    bytes. So on the wire = header[5] + payload[length-5].
+  - GetSize  FUN_41996128: returns length (+0x10).
+  => A 1-4 kB thumbnail is sent as ~5-20 of these 256-byte chunks. With the
+     Format->Info->Image request round-trips over the slow SCIF+GA-Net path, that
+     is a clean fit for the owner's perceived 3-5 s first-paint.
+
+WHAT IS NOW SETTLED vs the ROUND 1 open items:
+  [CLOSED] the message family + group id (0x27) + the image chunk layout.
+  [STILL OPEN - THE decisive one] whether the V850 sub-CPU RELAYS group 0x27 onto
+     GA-Net. ROUND 1/2 confirm HU-mainCPU -> HU-subCPU (MiconMsg over SCIF). The
+     subCPU -> GA-Net leg is NOT yet traced. This is exactly the owner's question
+     ("has it been confirmed on GA-Net?") and the answer is still NO.
+  [STILL OPEN] direction (who issues Request*); inferred sub-CPU/iMID polls, HU
+     answers with *Info (fits IEBus polling), not proven.
+  [STILL OPEN] whether this is active driving the 2012-14 DUET-era iMID on THIS car.
+
+NEXT STEP (decisive): in the V850 image (crv-bcan), hunt the receiver/dispatch for
+  MiconMsg group 0x27 and follow it to a TX peripheral. The 0x27/0x12 constants are
+  the concrete anchor that ROUND 1 lacked. If it lands on the 0xa5xxx framed engine
+  (CSIB ch2) or an external-IEBus-chip feed, that CONFIRMS artwork-on-GA-Net; if it
+  lands on a UART or dead-ends at the RTOS wall, it stays inferred. A real GA-Net
+  capture (Track A) remains the independent confirmation: artwork = the big
+  sustained burst right after a track change.
+
 CROSS-LINKS
   honda-imid-duet-re/reference/ga-net.md  (Q2 "where does artwork come from" - this
     note ANSWERS the HU-is-host branch: HU pushes it via MiconMsg over GA-Net)
