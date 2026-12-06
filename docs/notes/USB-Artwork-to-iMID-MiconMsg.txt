@@ -153,6 +153,49 @@ NEXT STEP (decisive): in the V850 image (crv-bcan), hunt the receiver/dispatch f
   capture (Track A) remains the independent confirmation: artwork = the big
   sustained burst right after a track change.
 
+================================================================================
+ROUND 3 (2026-12-05, same day): V850 sub-CPU search for the 0x27 receiver -> GA-Net
+================================================================================
+Searched the V850 image (crv-bcan) for the artwork group. FindFuncsWithConstants
+over all 10519 functions: 23 reference both 0x27 and 0x12. Read the clearest
+candidates (FUN_00044dc4, FUN_00041960, FUN_00040b48). RESULT: they are the iMID
+DISPLAY-STATE MACHINE, not the MiconMsg artwork receiver:
+  - FUN_00044dc4 maps (context,sub,sourceID) -> a display-state code 1..7 and calls
+    thunk_FUN_00057b7e(state). The uVar6 switch is the AUDIO SOURCE ID table
+    (0x75 iPod, 0x63 USB, 0x76 BT, 0xf3 CarPlay - AV-AudioSource-ID-Table). 0x27
+    here is a compare-set SELECTOR, not the artwork group.
+  - FUN_00041960 computes a screen/telop code (via thunk_FUN_00042434(0x27)) and
+    writes it to a row of gp display globals (gp-0x1405c/-0x14040/...). 0x12/0x27
+    are screen codes here.
+  => On the V850 the bytes 0x27/0x12 are OVERLOADED (display-state codes + source
+     IDs), unrelated to the MiconMsg artwork {group,subid}. A raw-constant search
+     therefore CANNOT isolate the artwork transport receiver, and none of the 23
+     hits is the 0xa5xxx GA-Net framed engine.
+
+WHERE THAT LEAVES THE DECISIVE LEG (honest):
+  - MEASURED: HU main CPU -> HU sub-CPU (Micon) artwork transfer, group 0x27,
+    image chunked (ROUND 2). This is a path SEPARATE from the HU-own-screen
+    shared-memory JPEG/bitmap, so the Micon receives the image for a DIFFERENT
+    display than the HU screen.
+  - INFERRED (elimination, upgraded from ROUND 1): the Micon's image-capable output
+    to the iMID is GA-Net (the display-audio iMID's only image-capable data bus;
+    B_CAN measured empty + too narrow; DUET "not used"). So artwork -> GA-Net is a
+    reasonable inference now that the Micon is confirmed to receive the image.
+  - NOT traced, and now judged UNLIKELY to be closable by static RE: a V850 TX
+    instruction that puts group-0x27 artwork bytes on GA-Net. Reasons: (a) the
+    MiconMsg receive dispatch on the V850 isn't a simple 0x27 compare (jump table /
+    combined code / RTOS mailbox), and climbing from the 0xa5xxx framed engine
+    dead-ends at thunks (the RTOS wall); (b) the uPD6708 external-IEBus-chip caveat
+    (ROUND 4 of the which-wire note): if GA-Net framing is in that chip, the V850
+    only ever "writes command bytes to a serial port" and the wire format is not in
+    this image at all.
+
+CONCLUSION FOR THE OWNER'S QUESTION ("confirmed on GA-Net?"): still NO - it is a
+  strong inference, not a traced edge, and static RE is not the efficient way to
+  close it. The IN-CAR CAPTURE is the confirmation: with iPod/USB playing, the
+  artwork is the big sustained burst on A11/A27 right after a track change (the
+  text frames are small). That both confirms the bus AND yields the on-wire format.
+
 CROSS-LINKS
   honda-imid-duet-re/reference/ga-net.md  (Q2 "where does artwork come from" - this
     note ANSWERS the HU-is-host branch: HU pushes it via MiconMsg over GA-Net)
