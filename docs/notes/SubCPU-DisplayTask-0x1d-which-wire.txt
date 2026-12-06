@@ -277,3 +277,61 @@ from the r6 immediate), FindCTBP (ldsr scan - Ghidra's V850 doesn't model CTBP).
     render it and the bridge may be trivial; if only GA-Net/IEBus is active, the
     non-UART driver in (5) is the target. Either capture gives real frame bytes to
     compare with the 3-byte {code,data,group} display protocol in FUN_0003a03c.
+
+ROUND 4 (2026-12-05, later): what the uPD6708 datasheet does to Track B
+--------------------------------------------------------------------------------
+Context: the IEBus link layer has now been read out of the NEC/Renesas uPD6708
+datasheet and written up in honda-imid-duet-re/reference/ga-net.md ("The frame,
+bit by bit"). A decoder + test fixture live at honda-imid-duet-re/tools/iebus/ .
+Nothing in the firmware was re-analysed this round - this is what the datasheet
+IMPLIES for the open questions in ROUND 3 (5).
+
+(1) THE uPD6708 IS A PROTOCOL CONTROLLER, NOT A TRANSCEIVER. Framing, parity,
+    per-byte ACK and bus arbitration all happen in the chip. The host MCU
+    reaches it over a THREE-LINE CLOCKED SERIAL (SCK, SO, SI), MSB FIRST:
+    a command register + 4-BYTE transmit FIFO, a 20-BYTE receive FIFO, IRQ.
+    Host command codes (lower 4 bits of CMR):
+      0000 INIT (own address + condition code)   0001 SETSA (set slave address)
+      0010 MREQ1  0011 MREQ2 (master request)    0100 ABORT
+      0101 SETSD (slave data)  0110 GETSTA       0111 SETREV
+    MREQ1 parameters: [broadcast bit + control bits][data byte COUNT][data 0]
+    [data 1]. Only 4 bytes fit, so a longer message is MREQ1 then repeated
+    MREQ2 - expect a feed loop, not a single write.
+
+(2) WHY THIS IS A LEAD, NOT A CONCLUSION. ROUND 3 (3c) narrowed GA-Net to the
+    CSIB clocked-serial blocks (ch1 @0xFFFFFD90, ch2/3 @0xFFFFFDB0) and the
+    0xa5xxx-0xa7xxx framed engine on CSIB ch2 (length-prefixed TX with op-0xb
+    ACK readback). "Clocked serial + length-prefixed + ACK readback" is exactly
+    the SHAPE of talking to this chip. It is also the shape of talking to many
+    other chips, so grade it INFERRED/suggestive. What would make it MEASURED:
+    a SETSA immediately followed by MREQ1 whose 2nd parameter byte is 0xF
+    (write data) or 0xE (write command) - that pairing is the signature of a
+    now-playing transmission. Worth a targeted search of the 0xa5xxx engine for
+    small constants 0x00-0x07 written as a command nibble, and for a 4-byte
+    chunking loop.
+
+(3) THE CHEAP TEST IS NOT A FIRMWARE TEST. Open the display-audio HU and read
+    the markings on the parts near the GA-Net pins (12P connector D: D1 GA BUS-,
+    D7 GA BUS+). A uPD6708, an HA12240, or any 16-pin NEC/Renesas part on those
+    traces answers it in a minute. StockRadio-Hardware-IDs.txt (in the iMID
+    repo) is the precedent for that kind of inventory, but it covers the
+    SCREENLESS radio, not this HU - this is a new teardown.
+
+(4) THE CONSEQUENCE, WHICH IS THE PART WORTH REMEMBERING. If the HU does use a
+    uPD6708-class controller then THE IEBUS BIT FRAMING IS NOT IN THIS IMAGE AT
+    ALL - it is in that chip. Static RE then CANNOT yield bit timings or the
+    on-wire format however far the RTOS wall is pushed back, because the
+    firmware only ever says "write these command bytes to a serial port". What
+    static RE COULD still recover is the MESSAGE CATALOG: the payload bytes
+    handed to MREQ1/MREQ2, which is the part this project actually wants. So
+    the wall described above is not the only obstacle on Track B, and a real
+    capture (Track A) remains the faster route to the same catalog. This
+    STRENGTHENS the ROUND 3 (6) recommendation to go to the bench/car first; it
+    does not replace it.
+
+(5) ONE OLD NUMBER CORRECTED, in case it is reused from here: mode 0 IEBus is
+    ~163 us/bit, and the "approx. 3.9 Kbps" in the datasheet's feature list is
+    the PAYLOAD rate at maximum frame size, not a raw bit rate. Both figures
+    that looked contradictory in earlier notes are correct. Also, GA-Net being
+    "slower than DUET" still holds: ~488 B/s best case against DUET's 1745 B/s
+    ceiling.
