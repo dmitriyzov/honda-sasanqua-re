@@ -211,6 +211,65 @@ RECONCILE WITH THE GaNet MiconMsg FAMILY (GaNet-MiconMsgLib-and-BusAgnostic.txt)
   sub-CPU/external IEBus chip. Either way, the EXISTENCE of an explicit main-CPU
   GA-Net data pipe strengthens (does not yet prove) artwork-on-GA-Net.
 
+================================================================================
+ROUND 4 (2026-12-05): would a CarPlay-as-iPod masquerade also carry the IMAGE?
+================================================================================
+Imported Player.exe + NEventWatcher.exe (SH4) into crv-wince. Two questions for a
+"masquerade CarPlay as iPod" patch that sends BOTH text and artwork to the iMID:
+
+Q1 - does the HU already FETCH CarPlay's artwork image?  ANSWER: YES (INFERRED-strong).
+  NEventWatcher's artwork fetch is a GENERIC ADCL (Apple Device Control Layer) command,
+  NOT iAP-version-gated. FUN_00231348 (NEventWatcher) = the SeqGetArtworkImageRequest
+  handler: it __RTDynamicCasts the generic now-playing/track object, builds a 0x20-byte
+  request (opcode 0x14, carrying FORMAT + index fields read from the format object at
+  iVar8+0x10/+0x14/+0x18/+0x1c), and sends it to the device via the ADCL transport
+  (PTR_FUN_002314f8(0,1,req,0x20)). No iAP1-vs-iAP2 branch anywhere in it. CarPlay
+  (iAP2) runs the SAME ADCL StartNowPlaying -> GetTrackInfo -> (fnSeqGetTrackInfo
+  HasArtworkWait) -> GetArtworkImage sequence; there is even a shared device class
+  NVideoPlayerDeviceDShowIPodCarPlay. So when a CarPlay track HasArtwork, the HU
+  issues the artwork-image request the same way it does for a classic iPod. The art
+  BYTES therefore exist inside the HU (NEventWatcher) for CarPlay. NOT 100% proven:
+  that the sequencer's state transitions ENABLE the artwork branch for a projection
+  source (no gating found, architecture is unified - but the state table itself was
+  not decompiled). IMPORTANT: the request carries the format/size the HU wants, so
+  art can be fetched AT the iMID's required format -> little/no transcode needed.
+
+Q2 - is Player's USBArtwork producer feedable from a non-iPod source?  PARTIAL.
+  Player.exe has its own AV-layer classes AVMsg_USBArtworkImageInfoData / ...Image
+  (vtables 0x352ed0 / 0x34cd08; producer sites ~0x54108/0x54290 are indirect-call
+  thunks, ~0x1dc50 a factory). I could NOT cleanly decompile the producer's source-
+  binding (SH4 function boundaries at these literal-pool sites fought auto-analysis).
+  BUT this is NOT the gating question, because the wire format is already decoded
+  (ROUND 2): group 0x27, Format->Info->Image PULL protocol, image chunked 5-byte
+  header + <=251 payload bytes / 256-byte buffer. So a bridge can ANSWER the sub-CPU's
+  USBArtwork pull requests itself, without reusing Player's internal producer.
+
+EFFORT ESTIMATE (image ON TOP OF the text masquerade):
+  Baseline text masquerade (already scoped, Radio-Side-Injection-Analysis.txt
+  Option C1): fill RN_ExtDisp_iPod f0/f2/f5 from CarPlay fields, answer GADISP's
+  f1/f3/f4 field polls, + the sub-CPU "CarPlay -> display state 7" patch. MODERATE.
+  Adding the IMAGE is the more complex half and roughly DOUBLES the bridge, but it is
+  BOUNDED (not open-ended), because:
+   - the art bytes already exist in the HU (Q1) - no new artwork-fetch to build;
+   - the wire format is decoded (ROUND 2) - no protocol RE left;
+   - the fetch is format-parameterized (Q1) - request CarPlay art at the iMID's size,
+     so likely NO image transcode/resize/re-encode.
+  What the image specifically ADDS over the text:
+   1. A STATEFUL PULL-RESPONDER: answer RequestUSBArtworkFormat (report the format),
+      RequestUSBArtworkInformation, then stream RequestUSBArtworkImage as chunks.
+      (Text is a stateless field push; image is request/response with sequencing.)
+   2. CHUNKING: split the JPEG into 5B-header + <=251B frames, feed at the pull cadence.
+   3. SOURCING: route CarPlay's artwork bytes out of NEventWatcher to the responder
+      (same forwarding gap as the text - CarPlay data stays in NEventWatcher today).
+   4. CONSISTENCY/OWNERSHIP: answer as "iPod" only while CarPlay is active + Player's
+      iPod source idle, so Player (the real USBArtwork owner) does not race on the bus.
+  RISK that could inflate it: if the sequencer does NOT actually fetch art for a
+  projection source (the unproven part of Q1), you must also trigger the fetch -> a
+  bigger job. Cheapest way to retire that risk is not more static RE but a LOG/live
+  check (does the HU request artwork over iAP2 during CarPlay?) or the in-car GA-Net
+  capture (is there any artwork burst at all on CarPlay today? - we expect none,
+  since nothing is forwarded, but it confirms the fetch-vs-forward split).
+
 CROSS-LINKS
   docs/notes/GaNet-MiconMsgLib-and-BusAgnostic.txt  (the MiconMsg_GaNet* family +
     bus-agnostic WinCE finding - the explicit GA-Net link this note composes with)
