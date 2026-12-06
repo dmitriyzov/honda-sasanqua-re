@@ -1,0 +1,103 @@
+USB/iPod album artwork -> iMID: the MiconMsg transport (how the image crosses)
+================================================================================
+2026-12-05 (Claude). Static analysis only; no firmware modified.
+Binaries: MEF_extracted/fs/Windows/{MiconMsgLib.dll, Player.exe, Tuner.exe,
+  NEventWatcher.exe, NDeviceLib.dll}. Sub-CPU image analysis/MEF_sections/
+  SYS_INF_subcpu.bin. Confidence graded MEASURED / INFERRED / OPEN - keep honest.
+
+WHY THIS NOTE EXISTS (it corrects an earlier wrong conclusion)
+  An earlier pass (see DUET-Bridge-Option.txt, and the ga-net.md Q2 "no bus at all"
+  branch) concluded the artwork JPEG "never leaves the HU on any bus" because the
+  RN_ExtDisp now-playing path carries only a HasArtwork *boolean* (mask 0x20), not
+  image bytes. That reasoning was about the TEXT path only. It missed a SEPARATE,
+  dedicated image path. The owner pushed back with the right topology:
+    - On the 2015-16 display-audio setup the HEAD UNIT is the USB host, not the iMID.
+    - Honda manuals for 15-16 cars with a screen show the same album art on BOTH the
+      HU screen AND the iMID. Since there the iMID is NOT the USB host, it cannot
+      pull art from the phone itself -> the HU must push the image to the iMID.
+  So an image path from HU -> iMID (i.e. over GA-Net) MUST exist in this firmware.
+  It does. It is not the ExtDisp text path; it is a dedicated MiconMsg family.
+
+THE MECHANISM (MEASURED: these exact class symbols are in MiconMsgLib.dll)
+  "Micon" = the V850 sub-CPU (micro-controller). MiconMsgLib.dll defines the
+  main-CPU <-> sub-CPU message classes. The USB-artwork family:
+
+    MiconMsg_RequestUSBArtworkFormat         <-> MiconMsg_USBArtworkFormatInfo
+    MiconMsg_RequestUSBArtworkInformation    <-> MiconMsg_USBArtworkInfo
+                                                 MiconMsg_USBArtworkInformationInfo
+    MiconMsg_RequestUSBArtworkImage          <-> MiconMsg_USBArtworkImageInfo
+                                                 MiconMsg_USBArtworkImageInfoImage
+                                                 MiconMsg_USBArtworkImageInfoData
+
+  This is a 3-stage pull protocol that mirrors Apple's own iAP artwork model
+  (GetArtworkFormat / GetArtworkInfo / GetArtworkImage - the iAP side is in
+  NEventWatcher: NApdADCLGetArtworkImageCommand, SEQArtworkImageResponse,
+  ArtworkImageAllocBinaryBuffer, GetArtworkImageDataSize; see
+  NEventWatcher-iAP2-Metadata-Trace.txt and NDeviceLib-TrackMetadata-Type-Trace.txt).
+  So the HU takes the artwork it fetched from the iPod/USB device over iAP and
+  RE-EXPOSES it to the iMID through the Micon link as Format -> Information -> Image.
+
+  The "USB" prefix = iPod-over-USB and USB audio files (source ids 0x75 iPod / 0x63
+  USB files, AV-AudioSource-ID-Table). This is exactly the iPod/USB/CD-mode case the
+  owner asked about - NOT CarPlay (CarPlay emits no track metadata at all on this HU;
+  separate problem, see crv-duet-metadata-source-gap).
+
+THE FULL CHAIN (INFERRED where noted; the endpoints are MEASURED)
+  iPod/USB device
+    -> HU main CPU: iAP/file artwork fetch (NEventWatcher ADCL sequencer; binary
+       buffer; size negotiation InitArtworkDataSize / GetArtworkImageDataSize)   [MEASURED names]
+    -> MiconMsg USBArtwork Format/Information/Image/Data over the SCIF link
+       (SUBCPU_SCIF.dll) to the V850 sub-CPU                                     [MEASURED names, transport INFERRED]
+    -> sub-CPU relays onto GA-Net (IEBus) to the iMID                            [INFERRED: GA-Net is the iMID's only image-capable data bus]
+
+  NB this is a DIFFERENT channel from the now-playing TEXT, which goes
+  RN_ExtDisp_iPod f5 (part 0x3d) -> RN_GADISP. Text and image are two paths.
+
+  NOT the HU-own-screen path: Player.exe and Tuner.exe each have
+  UIAV_WriteSharedMemoryJpegRequest / ...BitmapRequest - that is the generic
+  shared-memory handoff to the HU's OWN screen compositor (HMIManager /
+  GraphicsService), internal to the main CPU. Do not confuse it with the iMID path.
+  (MEASURED: both classes present in Player.exe and Tuner.exe.)
+
+WHY THE 3-5 s DELAY FITS (owner's observation, perceived not measured)
+  A real album-art thumbnail is ~1-4 kB. The Micon link + GA-Net (IEBus mode 0,
+  ~250-350 B/s sustained) plus the Format->Info->Image request round-trips give a
+  multi-second first-paint, text-first then art. 3-5 s is consistent with a chunked
+  small-thumbnail transfer, and is LONGER than a same-CPU shared-memory draw would
+  be - which is itself evidence the image is crossing a slow serial/IEBus path, not
+  being drawn locally. (INFERRED, consistent; not a measurement of the wire.)
+
+WHAT THIS IS NOT YET (OPEN - needs a MiconMsgLib.dll + sub-CPU decompile)
+  * Message IDs (numeric codes) for each of the 9 classes. Needed to (a) find the
+    sub-CPU handlers and (b) line up against a GA-Net capture. NOT yet extracted.
+  * Field layout of USBArtworkImageInfoData: the chunking (offset / total-size /
+    chunk-len), and whether the payload is JPEG bytes or a raw/encoded bitmap.
+    USBArtworkFormatInfo likely carries the agreed WxH + pixel/encoding format.
+  * DIRECTION: who issues the Request. IEBus is polled, so the likely model is the
+    iMID/sub-CPU polls (Request*) and the HU answers (*Info). Not proven.
+  * Whether this family is ACTIVE on this unit or gated by variant/coding (the HU is
+    driving a 2012-14 DUET-era iMID, not the 15-16 display-audio iMID these messages
+    were written for; the DUET iMID may not speak this GA-Net artwork protocol).
+  * The sub-CPU receive+relay functions (MiconMsg USBArtwork handlers -> GA-Net TX).
+    The sub-CPU bin shows only the ASCII "RN_GADISP"; MiconMsg handling is by numeric
+    ID, so these must be found by ID, not string.
+
+HOW TO CLOSE IT (bounded, NOT the RTOS-wall reconstruction)
+  1. Import MiconMsgLib.dll into Ghidra (SH4). Decompile the 9 USBArtwork classes'
+     ctors / Pack / UnPack / GetMsgID to recover: message IDs, field layout, and the
+     ImageInfoData chunk structure. This is self-contained (a message-definition lib).
+  2. With the IDs, grep the sub-CPU image for those constants to find the receive
+     handlers and follow them to the GA-Net framed engine (0xa5xxx, CSIB ch2).
+  3. Cross-check against a real GA-Net capture (Track A): the artwork transfer will
+     be the big sustained burst right after a track change, distinct from the small
+     text frames.
+
+CROSS-LINKS
+  honda-imid-duet-re/reference/ga-net.md  (Q2 "where does artwork come from" - this
+    note ANSWERS the HU-is-host branch: HU pushes it via MiconMsg over GA-Net)
+  honda-imid-duet-re/docs/notes/GA-Net-HANDOFF.txt  (capture; add artwork burst note)
+  docs/notes/SubCPU-DisplayTask-0x1d-which-wire.txt  (the text/now-playing path)
+  docs/notes/DUET-Bridge-Option.txt  (the earlier "artwork never leaves HU" claim -
+    now corrected: that was the TEXT path; the image has its own MiconMsg family)
+  analysis/NEventWatcher-iAP2-Metadata-Trace.txt, NDeviceLib-TrackMetadata-Type-Trace.txt
+  memories: crv-ganet-is-the-text-bus, crv-ga-net
