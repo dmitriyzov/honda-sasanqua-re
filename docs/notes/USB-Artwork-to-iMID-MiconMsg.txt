@@ -196,7 +196,24 @@ CONCLUSION FOR THE OWNER'S QUESTION ("confirmed on GA-Net?"): still NO - it is a
   artwork is the big sustained burst on A11/A27 right after a track change (the
   text frames are small). That both confirms the bus AND yields the on-wire format.
 
+RECONCILE WITH THE GaNet MiconMsg FAMILY (GaNet-MiconMsgLib-and-BusAgnostic.txt)
+  A parallel analysis found a SECOND MiconMsg family in the SAME DLL: MiconMsg_GaNet*
+  = GaNetKeyCmd(Issue), GaNetSlaveInfo/_SystemInfo/_RequestGaNetSlaveSystem (slave
+  enumeration), GaNetStatus/_RequestGaNetStatus (link), and MiconMsg_GaNetDataInfo
+  (a GENERIC OPAQUE GA-Net DATA FRAME). That family is the main CPU's EXPLICIT view
+  of GA-Net (keys in, slave enum, status, one generic data pipe); it has no track/
+  char type, so structured text does not live there.
+  The two families likely compose: USBArtwork* (this note) is the typed artwork
+  content + chunking; the GaNet* family is the explicit GA-Net link, and
+  MiconMsg_GaNetDataInfo is the plausible generic carrier that puts the artwork
+  chunks (or the sub-CPU's re-framing of them) onto the physical bus. OPEN: whether
+  artwork chunks are wrapped into GaNetDataInfo vs. re-framed entirely inside the
+  sub-CPU/external IEBus chip. Either way, the EXISTENCE of an explicit main-CPU
+  GA-Net data pipe strengthens (does not yet prove) artwork-on-GA-Net.
+
 CROSS-LINKS
+  docs/notes/GaNet-MiconMsgLib-and-BusAgnostic.txt  (the MiconMsg_GaNet* family +
+    bus-agnostic WinCE finding - the explicit GA-Net link this note composes with)
   honda-imid-duet-re/reference/ga-net.md  (Q2 "where does artwork come from" - this
     note ANSWERS the HU-is-host branch: HU pushes it via MiconMsg over GA-Net)
   honda-imid-duet-re/docs/notes/GA-Net-HANDOFF.txt  (capture; add artwork burst note)
