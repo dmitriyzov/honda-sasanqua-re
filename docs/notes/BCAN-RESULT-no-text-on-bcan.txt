@@ -48,7 +48,16 @@ THE HEAD UNIT'S ENTIRE B_CAN REPERTOIRE (node 0x54) -- three messages
 ---------------------------------------------------------------------
   12f95954  DLC 8  3.26/s  payload ALWAYS f0 00 00 00 00 00 00 00 (713 frames, 1 distinct)
   1610ff54  DLC 0  0.98/s  empty -- heartbeat
-  16f97d54  DLC 8  0.98/s  binary, differs every frame (looks like a clock/counter)
+  16f97d54  DLC 8  0.98/s  binary, differs every frame -- DECODED (2026-12-07):
+            a FREE-RUNNING COUNTER, not a wall clock. Across the whole 214 s capture
+            bytes 0-5 are CONSTANT (A2 25 1A 1A 21 08); only bytes 6-7 change, a 16-bit
+            value incrementing by exactly 0x80 (128) every second. No H:M:S/date field
+            ever moves (a minute byte would tick ~3x over 3.5 min). => the HU does NOT
+            broadcast current time on B_CAN. (Clock question, 2026-12-07: the firmware's
+            CAN time msg CANMsg_MSCAN_TIME_INFO has NO _OUT suffix, unlike DISP_OUT/
+            METER_OUT/ETACS_OUT, matching the input-only group VEH_SPEED/VIN/VEH_CFG/
+            LOC_INFO -> the HU READS car time from the bus, it is not a time emitter.
+            INFERRED from naming + corroborated by this capture.)
 That is all. No text, no multi-frame sequences, and NOTHING that changes with source
 or track -- not even a source indicator. Note this is essentially the same thin set
 seen on the isolated bench (12f95954 / 1610ff54 / 1e12ff54), so it is not an artifact
