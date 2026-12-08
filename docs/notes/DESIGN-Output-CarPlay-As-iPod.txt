@@ -74,6 +74,32 @@ CORRECTION 2026-12-08 (raw-memory RTTI chain result): "MiconMsg kind 0x18" was a
    that sets header bytes +4/+5/+6 (dtor = the one calling operator delete). Resolved e.g.
    AudioModeInfo: TD 41a161a0, COL 419f1ef0, vftable 419df3ac, ctor FUN_419914cc (grp 0x21).
 
+E1 PATCH POINT RESOLVED 2026-12-08 (MEASURED chokepoints; byte index INFERRED-strong)
+   The sub-CPU source descriptor is the triple (p1,p2,p3); for audio sources p1=1, p2=2,
+   p3=source-id (FUN_00044dc4's uVar4==1/uVar5==2 branch -> the source-id switch on uVar6).
+   source-id = 0x75 iPod / 0x63 USB / 0xf3 CarPlay.
+   On the MAIN CPU (AV.exe), the source is forwarded as a 5-byte source record (a pointer
+   param_2 passed in) through TWO cleanly-decompiled chokepoints:
+     FUN_00059b0a @0x59b0a  - source-notify: sends param_2[0],[1],[2] (+flag) = the triple
+        via the Resona message-builder (Ordinal_152/879/260; PTR_FUN_00059be8 maps
+        param_1+0x50 -> 1/2/3).
+     FUN_00060038 @0x60038  - RN_ExtDisp part-0x34 (DAT_000600c0=0x34000000) source-record
+        sender: open(121) append(130 param_1) append(131 param_2[0..2]) append(130 param_2[3])
+        append(130 param_2[4]) send(138 ch2).
+   Because the triple is (1,2,source-id) and both senders forward param_2[0..2] as that
+   triple, the SOURCE-ID byte is param_2[2] (record offset +2). [MEASURED: triple shape &
+   senders; INFERRED-strong: that param_2[2] is p3=source-id -- confirm with a 1-byte
+   marker test or by clearing AV's data-mislabeled upstream regions.]
+   => E1 PATCH: a cave hook in AV at FUN_00059b0a (and/or FUN_00060038) that, while the
+   active source is CarPlay, rewrites the outgoing source-id byte param_2[2] 0xf3 -> 0x75.
+   This is MAIN-CPU-ONLY, sidesteps the (data-mangled) upstream source manager, and is
+   outgoing-byte-only (does not touch AV's internal source state -> audio-routing safe).
+   OPEN: which of the two senders actually drives the sub-CPU DISPLAY source (vs a
+   redundant notify) -- patch BOTH (belt-and-suspenders, both in AV/main-CPU) or settle
+   with the GA-Net capture / a test build. AV code cave: 0xad047 (4025 B).
+   NOTE AV.exe has large data-mislabeled .text regions (auto-analysis + the false xrefs
+   from 0xd0d90/0xfcf48 are noise); the two chokepoints above ARE clean and sufficient.
+
 OBSOLETE (kept for history) - E1 IS A SINGLE BYTE. FUN_00044dc4's third triple byte (uVar6)
    ranges 0x10..0xf3 and explicitly handles 0x75 -> the triple is (p1=1, p2=2,
    p3=SOURCE-ID) where p3 is AV's AudioSourceClassTable id: 0x75 iPod / 0x63 USB /
