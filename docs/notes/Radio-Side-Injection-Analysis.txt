@@ -95,3 +95,31 @@ Not yet resolved: the exact title/artist/album slot order; the iPod OnTrackInfoE
 +0xf4 chain (dynamic dispatch); whether a non-Player sender of part 0x3d conflicts on the bus;
 how GADISP's f1/f3/f4 polling behaves if answers lag. A live capture (CAN sniffer on the HU
 B-CAN pins) with a real iPod would pin down the slot order and the request/response cadence.
+
+7. DEPLOYMENT-SAFETY RESOLUTION (2026-12-08): the masquerade can be MAIN-CPU-ONLY
+-----------------------------------------------------------------------------------
+Why it matters: main-CPU (WinCE) changes deploy by swapping a modified internal SD
+card, with the factory card as instant rollback (crv-sd-swap-deployment). The BRICK
+risk is only the SUB-CPU (V850) reflash (crv-mef-update-gate). So "is there a safe way
+to flash this patch" reduces to "can the masquerade avoid touching the sub-CPU".
+
+ANSWER: yes. The sub-CPU does NOT self-detect CarPlay - it is TOLD the current source
+by the main CPU, so the "report source as iPod" route does not need the Phase-3
+sub-CPU state patch. MEASURED in SYS_INF_subcpu.bin (crv-bcan):
+ - FUN_00044dc4 is the iMID display-state selector; it keys the state on a source-id
+   triple held in gp-globals (gp-0x13e02..-0x13e05) and distinguishes iPod 0x75 /
+   USB 0x63 / CarPlay 0xf3 - AV.exe's OWN AudioSourceClassTable IDs.
+ - FUN_00040b48(msgKind, msgBuf) is the message handler that WRITES those globals: on
+   message kind 0x18 it copies msgBuf[4] -> gp-0x13e05 and msgBuf[0x25..0x27] ->
+   gp-0x13e04/-0x13e03/-0x13e02 (the source/context triple the selector reads). So the
+   source the display logic uses is copied verbatim out of a message the MAIN CPU sends
+   over SCIF. The sub-CPU has these source IDs only because the main CPU hands them
+   down; it has no independent CarPlay detector (DiPO runs on the main CPU; GA-Net is
+   the iMID bus, not a source signal).
+ => Report source=iPod (0x75) + send the iPod ExtDisp text frames, both main-CPU, and
+    the sub-CPU renders the iPod screen with NO sub-CPU write. Deployment = safe SD swap.
+NOTE the static call graph UP from FUN_00044dc4 dead-ends in an RTOS thunk
+(thunk_FUN_000452c6 @0x44dc0); settled by the DATA edge (who writes the source globals),
+not the call graph. Residual risk unchanged: keep other AV.exe/AudioModeManager state
+consistent (send only while CarPlay active + iPod idle). This REVISES item 5's "(a) the
+2-byte sub-CPU display patch" - that sub-CPU patch is now AVOIDABLE for the text path.
