@@ -154,8 +154,22 @@ Separate path from text. MEASURED / from USB-Artwork-to-iMID-MiconMsg.txt ROUND 
    (a) whether the V850 RELAYS group 0x27 onto GA-Net is NOT traced (RTOS wall / possible
    external uPD6708 IEBus chip); (b) whether the 2012-14 DUET-era iMID renders GA-Net
    artwork is UNTESTED. The GA-Net capture settles both.
+ - HU-SIDE PRODUCER located 2026-12-08: the iMID artwork producer is in PLAYER.exe
+   (AVMsg_USBArtworkFormatInfo / AVMsg_USBArtworkImageInfo / ...ImageInfoImage classes;
+   sources UIPandora_ArtworkRequest.cpp, UIPandora_PlayingArtworkTask.cpp,
+   UIPandora_ArtworkFileCreator.h). NOTE the ArtworkFileCreator writes art to a file/shared
+   mem for the HU's OWN screen; the AVMsg_USBArtwork* family is the separate iMID path.
+   Player does NOT import MiconMsgLib, so Player ships AVMsg_USBArtwork over RNCommLib
+   (Resona); the MiconMsg group-0x27 wire (Round 2) is therefore produced either by a
+   re-wrap in a MiconMsgLib-importing process (AV/Communication/Misc) or the Resona path is
+   the actual transport. TRANSPORT (which of the two) is an E3 OPEN. => E3 feed = like E2:
+   bridge CarPlay art bytes (NEventWatcher ADCL fetch) -> Player's AVMsg_USBArtwork producer
+   (a 2nd field in the same NEventWatcher->Player bridge), + answer the sub-CPU's artwork
+   PULL (Format/Info/Image). Player code cave 0x321600 shared with E2.
  - PHASING (owner's call 2026-12-08): PHASE 1 = text only (E1+E2) -- likely simpler, the
    safe first win. PHASE 2 = add artwork (E3) on top. Build Phase 1 first; Phase 2 after.
+   E3 remaining STATIC: the Player AVMsg_USBArtwork sender/transport + its art-source bind
+   (producer funcs ~0x5412c/0x542b4 are in Player gap regions); the pull-responder host.
 
 ================================================================================
 E2 -- FEED THE TEXT (producer MEASURED; bridge chosen; offsets OPEN)
