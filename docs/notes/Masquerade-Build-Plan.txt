@@ -26,12 +26,25 @@ E2 = the iPod screen must be fed CarPlay's Title/Artist/Album, i.e. RN_ExtDisp_i
 
 BINARIES (MEASURED via import tables + recon)
 ---------------------------------------------
-Only CarPlay.exe imports RNCommLib AND MiconMsgLib AND DiPOAdapter/DipoClient, and
-holds the DiPO now-playing (nowplaying string @0x6e1f8; NIPodTitleInfo/ArtworkInfo).
-AV.exe owns the audio-source / RN mode reporting (RN_ExtDisp part 0x34 + AMM).
-NEventWatcher decodes iAP2 track fields but CANNOT send (no RNCommLib import).
-=> 2-binary patch: AV.exe (E1 source byte) + CarPlay.exe (E2 text sender). Both are
-   NAVI-section WinCE user binaries -> USB/SD flash, no SYS/sub-CPU write.
+CORRECTED 2026-12-08 (deeper recon): CarPlay.exe is NOT a self-contained E2 host.
+Its DiPO "nowplaying" string (@0x6e1f8, used by FUN_0002efb0 notifyApplicationScreen
+Status) is a DiPO UI-VIDEO URL, not the track text. The decoded CarPlay TRACK TEXT
+(Title/Artist/Album) lives in NEventWatcher.exe (iAP2 ADCL GetTrackInfoResponseSet*),
+which CANNOT send to the bus (no RNCommLib import), and NO forwarding edge out of
+NEventWatcher to any sender has been found (Radio-Side-Injection-Analysis sec.2;
+re-verified here). So E2 is the project's KNOWN "missing bridge", not an in-process
+hook.
+Roles: AV.exe = audio-source / RN mode reporting (E1). Player.exe = owns the complete
+iPod ExtDisp send machinery (FUN_00038320 reads a track record -> RN_ExtDisp_iPod)
+AND imports RNCommLib, but has no CarPlay text. NEventWatcher.exe = has the text, no
+sender. CarPlay.exe = can send (RNCommLib) but does not hold the track text.
+=> E2 realistically = hook the PRODUCER (NEventWatcher, where the fields complete) to
+   publish the text over the shared NEventBaseLib IPC (all three import it), + hook a
+   CONSUMER that already sends (Player's iPod ExtDisp path, or a CarPlay sender) to
+   emit RN_ExtDisp_iPod from it + answer polls. That is ~2 binaries for E2 (producer +
+   sender) PLUS AV for E1 -> a 3-binary change, all NAVI WinCE user binaries (USB/SD
+   flash, no SYS/sub-CPU write). The earlier "CarPlay.exe self-contained" line was
+   wrong.
 
 CODE CAVES (MEASURED by ReconMasq cave scan; both inside an executable .text block)
 -----------------------------------------------------------------------------------
@@ -91,9 +104,23 @@ REMAINING UNKNOWNS / RISKS (honest)
    test build read on the car; cannot be proven statically.
 4. OPEN (live only): two-senders-of-part-0x3d bus consistency -- Player.exe is the
    registered iPod-ExtDisp owner; send only while CarPlay active + Player iPod idle.
-5. OPEN: whether GADISP keys its state on MiconMsg kind 0x18 (assumed, MEASURED on
-   the sub-CPU read side) vs also RN_ExtDisp part 0x34 -- if the latter, P1 must also
-   touch AV FUN_00060038's source byte. Check SubCPU-GADISP-SourceToState-Disasm.txt.
+5. CRUX OPEN (E1 target channel): the GA-Net cluster display task (GADISP) selects
+   the CarPlay context (state 0x1d, NO track text) vs an iPod context (text) from a
+   V850 "GADISP source byte" at gp-0x13d47 -- MEASURED read side: ld.bu -0x3d47[r1]
+   (r1=gp-0x10000) at SubCPU-GADISP-CarPlay-Disasm.txt lines 63 & 567. This is a
+   DIFFERENT field from the kind-0x18 source triple gp-0x13e02..05 (FUN_00040b48);
+   same state block (~gp-0x13d00..-0x14100), ~0xBB apart. WHO WRITES gp-0x13d47 is
+   NOT yet pinned -> which main-CPU message/channel drives it is unknown, and fully
+   tracing it on the V850 may hit the RTOS thunk wall. So the exact AV patch site for
+   E1 is NOT yet determined.
+   RECOMMENDED (robust, avoids a possibly-unresolvable V850 trace): (i) report iPod
+   on ALL of AV's source-notify channels, outgoing-byte-only -- MiconMsg kind 0x18
+   serializer AND the 5-byte source-record senders FUN_00060038 (part 0x34) and
+   FUN_00059b04 -- so whichever feeds gp-0x13d47 gets 0x75; (ii) CONFIRM empirically
+   with the separate GA-Net capture workstream (sniff GA-Net during a CarPlay session,
+   pre- and post-patch) rather than fully reversing the V850. The GA-Net capture is
+   therefore on the critical path to finishing E1 safely. E2 (the CarPlay text sender)
+   is independent of this and can be built/pinned first.
 
 DEPLOYMENT (unchanged, from LoadingApp-VersionGate.txt + mef_repack --drop)
 ---------------------------------------------------------------------------
