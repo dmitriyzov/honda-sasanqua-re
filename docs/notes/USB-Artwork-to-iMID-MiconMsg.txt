@@ -352,3 +352,37 @@ NET (firmware-only, honest): the GA-Net TX path is now FULLY identified end-to-e
   the GA-Net-task posters via the enqueue FUN_000d284c), OR a bus capture. This is a far
   stronger position than ROUND 3's "walled, need the car": the only true unknown is now the
   mailbox poster, not the whole TX path.
+
+================================================================================
+ROUND 7 (2026-12-08): full GA-Net TX path traced; the WALL is precisely located
+================================================================================
+Chased the posters from the submitter down. COMPLETE GA-Net TX PATH (all MEASURED):
+  <poster> --(RTOS post via CTBP/fn-ptr dispatch: THE WALL)--> enqueue FUN_000cced8
+  (3 ring queues; message[0]&0xff = DEST id -> table LAB_ram_00022390[dest] picks the
+  queue; message is 0x10 bytes: [0]=dest/flags, [2]=type byte, [3]=0x18-byte descriptor
+  ptr) --> GA-Net TX task body FUN_000a4b72 (loops; type 5 at *(msg+2) is SPECIAL-cased
+  -> FUN_000a4932; else normal) --> submitter FUN_000a4f66 (type 1-5, up to 3 buffer
+  segments) --> byte-pump engine FUN_000a5378 (CSIB ch2, op9 data / op0x10 cmd / op0xb
+  ACK) --> uPD6708-class chip --> GA-Net/IEBus.
+THE WALL, precisely: the enqueue (FUN_000cced8), the post API (FUN_000cd1be) and the
+  submitter (FUN_000a4f66) EACH have exactly ONE caller, and it is a single-caller THUNK
+  (0xcced4 -> FUN_000cd1be -> 0xcd1c2 -> FUN_000cced8 ; 0xa5040 -> FUN_000a4f66). The
+  actual POSTERS reach these only through the RTOS's CTBP/function-pointer mailbox
+  dispatch, which Ghidra cannot follow statically (confirmed from 3 independent
+  directions). This is the same severance the which-wire note called out - now pinned to
+  sit BETWEEN the posters and the enqueue. callt was already shown (which-wire R3) to be
+  compiler glue, not this dispatch.
+SO, HONESTLY: static RE has now mapped the ENTIRE GA-Net TX path and the message/
+  descriptor CONTAINER format, and shown it is generic/type-tagged/content-agnostic/
+  image-capable. What static RE CANNOT give (behind the wall): (a) which poster/type value
+  carries artwork, (b) the artwork FRAME CONTENT format (type# + the image descriptor's
+  segment layout). Those two need a bus CAPTURE (definitive) or a dedicated RTOS fn-ptr
+  mailbox-table reconstruction (hard; callt-glue already ruled out, so it means resolving
+  the runtime function-pointer tables).
+CONSEQUENCE FOR THE PATCH (Phase 2 artwork): we do NOT need to find the stock artwork
+  poster to TRANSMIT - we know the submitter (FUN_000a4f66) + container format, so our
+  patch could submit image chunks through this same GA-Net TX. But we DO still need the
+  artwork frame-content format (type# + descriptor layout) that the DUET/GA-Net iMID
+  expects, and that is exactly what the wall hides -> a capture (artwork burst after a
+  track change) is the efficient way to get it. This is the one genuine "need the car"
+  item left for artwork, and it is now narrow and well-defined (not "the whole path").
