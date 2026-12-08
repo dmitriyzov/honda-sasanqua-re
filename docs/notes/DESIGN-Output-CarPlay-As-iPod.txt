@@ -195,10 +195,19 @@ CONSUMER (Player.exe) - the iPod f5 TEXT emit path, all MEASURED:
  CONSUMER INJECTION = fill the iPod ExtDisp cache (FUN_0006dc9c) with CarPlay strings as
    Player C++ string objects, then trigger FUN_00036300. (Wrap char* in the Player string
    class; its assign is PTR_FUN_0006dd40's target - find+reuse.)
-PRODUCER (NEventWatcher.exe): CarPlay title/artist/album complete in the NIPodTrackInfoMessage;
-   the ADCL GetTrackInfoResponse End handler is FUN_002362e0 (copies response fields
-   +0x14/+0x18/+0x1c/+0x20/+0x24/+0x28 into the track object). Code is heavily thunked (ADCL
-   command objects via _LAB_ ptrs); exact string member offsets NOT yet extracted. Hook here.
+PRODUCER (NEventWatcher.exe) - PINNED 2026-12-08: the ADCL GetTrackInfoResponse End handler
+   FUN_002362e0 copies the response's 5 string fields into the NIPodTrackInfoMessage object
+   (iVar4) via 5 setters; each setter frees-then-dups a string into a fixed object offset
+   (MEASURED, with the setter->name mapping confirmed from the SetXxx log strings):
+     obj+0x20 = Genre   (setter FUN_00239d10)
+     obj+0x24 = TITLE   (setter FUN_00235c90)
+     obj+0x28 = ALBUM   (setter FUN_00235cc8)
+     obj+0x2c = ARTIST  (setter FUN_00235d04)
+     obj+0x30 = Composer(setter FUN_0025e754)
+   => E2 PRODUCER HOOK: at FUN_002362e0 (@0x2362e0), when iVar4 != 0, read
+   Title=*(iVar4+0x24), Album=*(iVar4+0x28), Artist=*(iVar4+0x2c) (string objects) and post
+   them over NEventBaseLib to Player. (Strings are dup'd objects; the dup fn for title is
+   FUN_00235cc4 - its char encoding (UTF-8/UTF-16) is the one remaining producer detail.)
 BRIDGE: NEventBaseLib (shared IPC, all three link). NEventWatcher posts the 3 strings -> a
    Player consumer hook does the injection above. ~2 binaries for E2. NDeviceLib inject is
    NOT viable (per-process state). Player code cave 0x321600 (2560 B) for the hook.
