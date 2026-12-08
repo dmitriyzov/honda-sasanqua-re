@@ -281,3 +281,44 @@ CROSS-LINKS
     now corrected: that was the TEXT path; the image has its own MiconMsg family)
   analysis/NEventWatcher-iAP2-Metadata-Trace.txt, NDeviceLib-TrackMetadata-Type-Trace.txt
   memories: crv-ganet-is-the-text-bus, crv-ga-net
+
+================================================================================
+ROUND 5 (2026-12-08): GA-Net TX ENGINE IDENTIFIED from firmware (V850 fully disasm)
+================================================================================
+The V850 is now FULLY disassembled (crv-bcan, tools/ghidra/DisasmAllV850.java), which
+ROUND 3 lacked. Re-ran the ROUND 3/4 lead (the 0xa5xxx framed engine on CSIB) and
+LOCATED it - a matched PAIR of identical framed-serial TX state machines:
+  FUN_000a6664 = CSIB CHANNEL 1 engine (calls UART-HAL thunk FUN_0008c39a(1, op, ...))
+  FUN_000a5378 = CSIB CHANNEL 2 engine (calls FUN_0008c39a(2, op, ...))   <- GA-Net cand.
+(ROUND 3 narrowed GA-Net/IEBus to CSIB ch2 @0xFFFFFDB0, so FUN_000a5378 is the GA-Net
+TX candidate; ch1 FUN_000a6664 is its twin, a second inter-module serial.)
+PROTOCOL (MEASURED from the state machine), per frame:
+  - state1: send a HEADER buffer byte-by-byte via HAL op 9 (send data byte), index <
+    header-len; when done -> state3, and emit a COMMAND byte via HAL op 0x10
+    (op 0x10 = "send command", distinct from op 9 = "send data").
+  - state3: send a DATA buffer byte-by-byte via op 9 (len from a 2nd length field);
+    when done -> state4, emit another command byte (op 0x10, with a 0/1 selector).
+  - state4: send 0xff terminators (op 9); -> state5.
+  - state5: READBACK loop via HAL op 0xb (read RX byte) into a response buffer = the
+    per-transfer ACK/response read.
+  => command/data STROBE distinction (op 0x10 vs op 9) + per-transfer ACK readback
+     (op 0xb) is exactly the shape of a uPD6708-class IEBus controller interface
+     (CMR command vs data FIFO + status/ACK). STRONGLY consistent (not yet proven) with
+     GA-Net = IEBus via an external uPD6708-class chip on CSIB ch2.
+WHY THIS MATTERS FOR ARTWORK: the engine is CONTENT-AGNOSTIC - it ships two arbitrary
+  byte buffers (header + data) of caller-set lengths. So a large artwork chunk CAN ride
+  the SAME GA-Net TX engine as text; nothing in the TX path is text-only. This REVISES
+  the ROUND 3 "need the car" conclusion: the GA-Net TX engine IS in the firmware and is
+  image-capable. (addresses are this build of SYS_INF_subcpu.bin in crv-bcan.)
+STILL OPEN (honest): (a) that CSIB ch2 is physically GA-Net vs another inter-module link
+  (the twin on ch1 shows there are >=2 such links) - a parts-teardown (uPD6708 near the
+  GA-Net pins) or a capture settles it; (b) that ARTWORK specifically is submitted to
+  this engine - the submitter sets the engine control block (gp-0x3ac8 state, gp-0x3acc/
+  gp-0x3ad0 buffers, gp-0x3ad8 command) but those gp-relative writers aren't resolvable
+  by scalar scan (Ghidra models gp-disp as symbols, gp base unknown) and the pumping
+  caller is behind the RTOS mailbox. (c) the command-byte VALUES (uPD6708 CMR nibbles
+  0x0-0x7) - held in gp-0x3ad8, set by the submitter, not a literal in the engine.
+NEXT STATIC IDEAS (not yet done): resolve the gp base (from startup gp-init) so the
+  gp-0x3acc/0x3ad0/0x3ad8 writers become findable -> that yields the submitter (who may
+  handle both small text and bulk image) AND the command nibbles; also decompile the
+  CSIB HAL op-0x10 case to see exactly how the command byte hits the chip.
