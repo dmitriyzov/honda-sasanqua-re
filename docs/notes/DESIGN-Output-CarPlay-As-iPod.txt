@@ -52,7 +52,29 @@ Sub-CPU (SYS_INF_subcpu.bin, now fully disassembled in crv-bcan):
    (1,2,*). (Uses the alternate globals -0x13e01/-0x13e00/-0x13dff when p4==0x27.)
  - CORRECTION: gp-0x13d47 (earlier wrongly called the source byte) is a GA-Net frame
    CONSTANT: its only writer FUN_00048840 @0x489a8 stores 0xae.
-REFINED 2026-12-08 - E1 IS A SINGLE BYTE. FUN_00044dc4's third triple byte (uVar6)
+CORRECTION 2026-12-08 (raw-memory RTTI chain result): "MiconMsg kind 0x18" was a
+   CONFLATION. FUN_00040b48 is a SUB-CPU function and its param_1==0x18 is a SUB-CPU
+   INTERNAL message/op id, NOT the main-CPU MiconMsg wire group. Proof: a validated scan
+   of MiconMsgLib ctors (ScanCtorGroups.java, 643 ctors, groups span 0x11..0x72, artwork
+   0x27 and audio 0x21 both confirmed) found NO class with group 0x18. So the payload
+   offsets [0x04]/[0x25..0x27] are FUN_00040b48's view of a SUB-CPU-internal struct, which
+   is NOT guaranteed to equal the MiconMsg wire layout. What remains SOLID: the sub-CPU's
+   source descriptor is the (1,2,source-id) triple at gp-0x13e02..04, source-id = 0x75
+   iPod / 0x63 USB / 0xf3 CarPlay, mapped by FUN_00044dc4; and the main CPU delivers it.
+   What is NOT yet pinned: which main-CPU MiconMsg carries the source (candidate
+   AudioModeInfo group 0x21 -- ctor FUN_419914cc sets +4=0x21,+5=0; or AV's 5-byte source
+   record FUN_00059b04 / AMM FUN_0002f9dc), and the sub-CPU group->internal-id(0x18) map.
+   The RTTI chain to resolve any MiconMsg class now WORKS (method below), so this is a
+   bounded next step, but the "single byte at wire offset 0x27" claim is RETRACTED pending
+   the actual source MiconMsg's wire layout.
+   RTTI CHAIN METHOD (validated, reusable): TypeDescriptor (from name string) -> find
+   pointers to TD = {COL+0xC and a BaseClassDescriptor} -> the COL is the one a vftable-4
+   slot points to (FindValue the COL addr; vftable = that+4) -> FindValue the vftable VA to
+   get ctor/dtor literal-pool refs -> AddrRefsDecomp those pool slots -> ctor = the ref
+   that sets header bytes +4/+5/+6 (dtor = the one calling operator delete). Resolved e.g.
+   AudioModeInfo: TD 41a161a0, COL 419f1ef0, vftable 419df3ac, ctor FUN_419914cc (grp 0x21).
+
+OBSOLETE (kept for history) - E1 IS A SINGLE BYTE. FUN_00044dc4's third triple byte (uVar6)
    ranges 0x10..0xf3 and explicitly handles 0x75 -> the triple is (p1=1, p2=2,
    p3=SOURCE-ID) where p3 is AV's AudioSourceClassTable id: 0x75 iPod / 0x63 USB /
    0xf3 CarPlay (reconciles the older note's 0x75/0x63/0xf3 claim). Mapping to payload:
@@ -102,12 +124,12 @@ Separate path from text. MEASURED / from USB-Artwork-to-iMID-MiconMsg.txt ROUND 
    Image with CarPlay's art chunks (sourced from NEventWatcher), as "iPod", only while
    CarPlay active + Player idle. Roughly DOUBLES the bridge vs text, but BOUNDED (no
    new fetch, no protocol RE, no transcode since fetch is format-parameterized).
- - 🚧 PAYOFF UNVERIFIED for the OLD iMID: (a) whether the V850 RELAYS group 0x27 onto
-   GA-Net is NOT traced (RTOS wall / possible external uPD6708 IEBus chip); (b) whether
-   the 2012-14 DUET-era iMID renders GA-Net artwork at all is unknown; (c) DUET itself
-   may not carry images. Text is the safe win; artwork is a STRETCH gated on the GA-Net
-   capture proving (a)+(b). Recommend: build text first, add E3 only if the capture
-   shows artwork on GA-Net AND the cluster can show it.
+ - PAYOFF OPEN for the OLD iMID (neither confirmed NOR denied -- do not assert either):
+   (a) whether the V850 RELAYS group 0x27 onto GA-Net is NOT traced (RTOS wall / possible
+   external uPD6708 IEBus chip); (b) whether the 2012-14 DUET-era iMID renders GA-Net
+   artwork is UNTESTED. The GA-Net capture settles both.
+ - PHASING (owner's call 2026-12-08): PHASE 1 = text only (E1+E2) -- likely simpler, the
+   safe first win. PHASE 2 = add artwork (E3) on top. Build Phase 1 first; Phase 2 after.
 
 ================================================================================
 E2 -- FEED THE TEXT (producer MEASURED; bridge chosen; offsets OPEN)
