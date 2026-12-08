@@ -52,11 +52,62 @@ Sub-CPU (SYS_INF_subcpu.bin, now fully disassembled in crv-bcan):
    (1,2,*). (Uses the alternate globals -0x13e01/-0x13e00/-0x13dff when p4==0x27.)
  - CORRECTION: gp-0x13d47 (earlier wrongly called the source byte) is a GA-Net frame
    CONSTANT: its only writer FUN_00048840 @0x489a8 stores 0xae.
-Main-CPU patch (E1): the builder of the kind-0x18 MiconMsg must place the iPod source
-   triple at payload[0x25..0x27] (+[0x04]) while CarPlay plays, instead of CarPlay's.
-   Patch the SERIALIZED outgoing bytes, not AV's internal source state (audio safety).
-   OPEN: the builder address (likely AV.exe; AV.exe is only partially disassembled --
-   618 funcs -- needs a full sweep) and the iPod vs CarPlay triple VALUES.
+REFINED 2026-12-08 - E1 IS A SINGLE BYTE. FUN_00044dc4's third triple byte (uVar6)
+   ranges 0x10..0xf3 and explicitly handles 0x75 -> the triple is (p1=1, p2=2,
+   p3=SOURCE-ID) where p3 is AV's AudioSourceClassTable id: 0x75 iPod / 0x63 USB /
+   0xf3 CarPlay (reconciles the older note's 0x75/0x63/0xf3 claim). Mapping to payload:
+   p1=payload[0x25], p2=payload[0x26], p3=payload[0x27]. => E1 = change payload[0x27]
+   of the kind-0x18 MiconMsg from 0xf3 to 0x75 while CarPlay plays (p1/p2 unchanged).
+Main-CPU patch (E1): patch that one source-id byte in the kind-0x18 builder's SERIALIZED
+   output (not AV's internal source state -> audio-routing safety).
+   BUILDER LOCATION (still OPEN, 2026-12-08): AV.exe re-imported clean (SH4 PE auto-
+   analysis OK; the exception-dir warning 0x1a6 is harmless). The MiconMsg send path in
+   AV is POLYMORPHIC: FUN_00032bf4 (@0x32bf4) is a GENERIC send wrapper (it type-checks
+   msg@+0x14 then calls the message's pack/serialize via pointers at 0x32c88/8c/90/94/
+   9c) -- NOT the source builder. It is invoked through a C++ vtable, so Ghidra's flow
+   analysis never bounds it and the actual kind-0x18 builder (which NEWs + populates the
+   source message object, writing the 0x18 group byte at obj+4 and the source id) is not
+   reachable by call-graph from here. ROUTE TO CLOSE IT (bounded): in MiconMsgLib.dll
+   find the MiconMsg class whose ctor writes group=0x18 at obj+4 (candidate
+   MiconMsg_AudioModeInfo / MiconMsg_RNAudioModeInfo; same RTTI-walk method that found
+   the artwork group-0x27 classes), get its vftable + field offsets, then find AV's
+   construction/population of that class -> the instruction that sets the source id.
+   Confirm (p1,p2)=(1,2) there, and that p3=0x75 lands in a text-bearing GADISP state
+   vs 0xf3 text-less (best settled on-car via GA-Net; FUN_00044dc4 downstream is intricate).
+   The kind-0x18 msg class is in MiconMsgLib (candidates MiconMsg_AudioModeInfo TD
+   41a161a0 / MiconMsg_AudioStatusInfo TD 41a161f0 / MiconMsg_RNAudioModeInfo TD
+   41a17038); RttiWalk located the TypeDescriptors/COLs but ctor resolution needs the
+   raw-memory chain (FindValue: COL -> vftable -> ctor literal pool) the artwork pass
+   used, since Ghidra's ref DB misses the undefined pointers. THREE candidate E1 patch
+   strategies (choose after pinning): (a) the builder instruction that stores the source
+   id into the msg object [preferred, surgical]; (b) a hook in the generic polymorphic
+   send wrapper FUN_00032bf4 that, for a group-0x18 message, rewrites the serialized
+   [0x27] byte 0xf3->0x75 while CarPlay active [one site, but reached via vtable];
+   (c) an AudioSourceClassTable id-byte edit [simplest but broad -- may affect audio
+   routing/other consumers, violates outgoing-only safety; verify blast radius first].
+
+================================================================================
+E3 -- ARTWORK (optional, "emit like iPod"): feasible HU-side, payoff UNVERIFIED
+================================================================================
+Separate path from text. MEASURED / from USB-Artwork-to-iMID-MiconMsg.txt ROUND 2+4:
+ - CarPlay artwork IS fetched into the HU: NEventWatcher FUN_00231348 (ADCL
+   SeqGetArtworkImageRequest, opcode 0x14) is version-AGNOSTIC (no iAP1/2 branch);
+   CarPlay runs the same ADCL StartNowPlaying->GetTrackInfo->GetArtworkImage. So the
+   art BYTES exist in the HU for CarPlay, fetched AT the requested format/size.
+ - Wire format to the sub-CPU is DECODED: MiconMsg GROUP 0x27 (subid 0x10 format,
+   0x12 image), a Format->Information->Image PULL protocol; image chunked as a
+   5-byte header + <=251 payload bytes per 256-byte buffer (USBArtworkImageInfoData
+   methods FUN_419dd988/419dd9d4/419dd944/41996128 in MiconMsgLib).
+ - So E3 = a STATEFUL pull-responder that answers RequestUSBArtworkFormat/Information/
+   Image with CarPlay's art chunks (sourced from NEventWatcher), as "iPod", only while
+   CarPlay active + Player idle. Roughly DOUBLES the bridge vs text, but BOUNDED (no
+   new fetch, no protocol RE, no transcode since fetch is format-parameterized).
+ - 🚧 PAYOFF UNVERIFIED for the OLD iMID: (a) whether the V850 RELAYS group 0x27 onto
+   GA-Net is NOT traced (RTOS wall / possible external uPD6708 IEBus chip); (b) whether
+   the 2012-14 DUET-era iMID renders GA-Net artwork at all is unknown; (c) DUET itself
+   may not carry images. Text is the safe win; artwork is a STRETCH gated on the GA-Net
+   capture proving (a)+(b). Recommend: build text first, add E3 only if the capture
+   shows artwork on GA-Net AND the cluster can show it.
 
 ================================================================================
 E2 -- FEED THE TEXT (producer MEASURED; bridge chosen; offsets OPEN)
