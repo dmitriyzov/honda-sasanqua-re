@@ -107,6 +107,25 @@ STILL OPEN (not answered by this session)
   self-update from the operation entirely. NEEDS VERIFICATION that nothing else requires
   those entries to be present.
 
+VERIFIED 2026-12-08 (MEASURED in LoadingApp.exe FUN_00019478 disc_write_image): the
+NAVI-only package works - the writer is SECTION-PRESENCE-DRIVEN and skips the sub-CPU.
+Each section group is guarded by a presence check on its parsed header entry. The
+SUB-CPU (Syscon) download - the brick vector - is reached only after:
+    piVar9 = *(parsed+8) + DAT_00019abe;  if (piVar9[1]==0 && *piVar9==0) goto <skip>;
+so if the SYS section entry is absent/zero, the Syscon serial download is NEVER entered.
+The SD/NOR (NaviApp/EtcData) groups are driven by their own entry counts (byte at +0xe),
+so NAVI (present) is still written to the internal SD. The compat gate AnalyzeAbilityCheck
+keys on the ability block (5 dwords = hardware/model identity), NOT on which sections are
+present; and disc_data_check verifies only LISTED per-section checksums - so a short
+section list is ACCEPTED, not rejected. USB is the confirmed delivery path (disc_find_file
+reads SwUpdate.mef off USB; stock MEF is USB-reflashable).
+=> USB-only, WinCE-only (NAVI-only) deployment is VIABLE and avoids the sub-CPU reflash.
+Before a real flash, still do: (1) build the NAVI-only header - drop the SYS/LDA/SSI/DATA
+NAME_INF entries (ASCII block + 0x20-byte binary table), keep their payload bytes as dead
+space so offsets/file-size are unchanged, recompute the header + NAVI checksums
+(mef_repack.py needs a drop-entry mode); (2) on the first attempt read SER_MSG.LOG to
+confirm the updater accepts it with no error. The SD-card swap remains the recovery backstop.
+
 
 =====================================================================
 NAVI-ONLY PACKAGE IDEA — THE TWO CHECKS (2026-11-16, same session)
