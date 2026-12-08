@@ -123,3 +123,30 @@ NOTE the static call graph UP from FUN_00044dc4 dead-ends in an RTOS thunk
 not the call graph. Residual risk unchanged: keep other AV.exe/AudioModeManager state
 consistent (send only while CarPlay active + iPod idle). This REVISES item 5's "(a) the
 2-byte sub-CPU display patch" - that sub-CPU patch is now AVOIDABLE for the text path.
+
+8. TRACE FINISHED (2026-12-08): the +0xf4 path is moot; the hook is FUN_00038320
+-----------------------------------------------------------------------------------
+OnTrackInfoEvent (FUN_0020c470) reaches the display update through a 2-LEVEL C++
+virtual dispatch: getSingleton FUN_00209bbc -> [vtable+4]() -> object -> that object's
+[vtable+0xf4](event). Fully resolving the final runtime type is the usual
+virtual-dispatch hard case and was NOT needed - the injection point is downstream.
+
+INJECTION POINT = FUN_00038320 (UIExtDispService iPod update). It reads a TRACK RECORD
+(pcVar14 = *(this + DAT_00038490)) with fields at +0x04/+0x08/+0x10/+0x14/+0x18/+0x1c/
++0x20/+0x24/+0x28/+0x2c/+0x30 and flag bytes +0x34/+0x35/+0x36, copies them into a
+stack struct, and PUBLISHES down the iPod ExtDisp path (PTR_FUN_000385e4 -> sender ->
+RN_ExtDisp_iPod -> RN_GADISP on the sub-CPU). Args: param_2 = kind/mask, param_3 = slot
+index (0..2), param_4. So filling a track record from CarPlay fields and calling this
+emits CarPlay as iPod now-playing.
+
+=> The masquerade's THREE main-CPU touchpoints are all identified now:
+  (A) report source = iPod: hub f0 FUN_00060038 (RN_ExtDisp part 0x34 source record).
+  (B) inject the text: EITHER fill a track record + call FUN_00038320 (reuses Player's
+      sender + poll-answering = Option C2), OR construct RN_ExtDisp_iPod f0/f2/f5
+      directly with the known f5 packer layout FUN_002cb924 (Option C1).
+  (C) answer the sub-CPU's field polls f1/f3/f4: FUN_0003741c.
+  No sub-CPU patch (section 7). Deployable as a WinCE-only change.
+
+Remaining unknowns are no longer "where", only: the title/artist/album SLOT ORDER
+(settle cheaply with a per-slot marker test build) and the two-senders-of-part-0x3d bus
+consistency (send only while CarPlay is active and Player's iPod source is idle).
