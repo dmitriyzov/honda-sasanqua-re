@@ -1,0 +1,103 @@
+DESIGN: output CarPlay now-playing from the HU exactly as an iPod source does
+==============================================================================
+Static analysis, 2026-12-08 (Claude). No firmware modified. Main-CPU-only intent.
+Consolidates the full mechanism; supersedes the scattered pieces in
+Radio-Side-Injection-Analysis.txt + Masquerade-Build-Plan.txt for the "how".
+Confidence: MEASURED = seen in firmware; OPEN = still to pin.
+
+Goal restated: while CarPlay plays, the HU should put the same now-playing data on
+its OUTPUT (RN_ExtDisp_iPod over Resona to the sub-CPU, and thence GA-Net) that it
+emits for a real iPod. Then the sub-CPU renders the iPod context and emits iPod-family
+now-playing on GA-Net, which the ESP32->DUET bridge relays to the old cluster.
+
+Two independent effects are required:
+  E1  tell the sub-CPU the source is iPod (so it selects a text-bearing display state)
+  E2  feed that state CarPlay's Title/Artist/Album as RN_ExtDisp_iPod text
+
+================================================================================
+THE REAL iPod OUTPUT PATH (Player.exe) -- MEASURED, this is what we replicate
+================================================================================
+1. Trigger: iPodPlayerParts::OnTrackInfoEvent = FUN_0020c49a (body). Gets the iPod
+   playing-manager singleton (FUN_0020c564 -> [vtable+4]()) then calls its virtual
+   +0xf4 = the track-info display update. (OnStartNowPlaying = FUN_0020d2ce, virtual
+   +0x140.) Entry symbol FUN_0020c470.
+2. Field conversion: FUN_0025814c(trackStruct param_1, target param_2) copies iPod
+   track fields into the display/ExtDisp object via NDeviceLib setter ordinals
+   (6991/7037/7395/6998/6984/7272/7697/7700/7574/7573/7459/7575/7472/7694/7699/7663).
+   param_1 is an int[] track record: [0]/[1] flags, +2 title, +4 artist, +6/+8/+10
+   album/genre/composer (each guarded by *(param_1[n]+8)!=0), +0xc track no., etc.
+3. Publish: FUN_00038320(this, param_2=kind/mask, param_3=slot 0..2, param_4) --
+   MEASURED record layout: reads pcVar14 = *(this + DAT_00038490), a TRACK RECORD with
+   fields at +0x04,+0x08,+0x10,+0x14,+0x18,+0x1c,+0x20,+0x24,+0x28,+0x2c,+0x30 and flag
+   bytes +0x34,+0x35,+0x36; copies them to a stack struct and publishes via
+   PTR_FUN_000385dc + RNCommLib Ordinal_93. ==> To emit, FILL a track record from
+   CarPlay fields and CALL FUN_00038320.
+4. Senders: change-driven FUN_00036300; request-driven FUN_0003741c (answers the
+   sub-CPU's f1/f3/f4 field polls); f5 TEXT packer FUN_002cb924 (code 0x3d050003);
+   f0/f2 status FUN_002cb9e0/FUN_002cba80 -> RNCommLib -> Resona part 0x3d -> RN_GADISP.
+
+================================================================================
+E1 -- SOURCE = iPod (sub-CPU side MEASURED; main-CPU patch site OPEN)
+================================================================================
+Sub-CPU (SYS_INF_subcpu.bin, now fully disassembled in crv-bcan):
+ - MiconMsg KIND 0x18 handler FUN_00040b48(kind,payload), when payload[0]==1, copies:
+      payload[0x04] -> gp-0x13e05
+      payload[0x25] -> gp-0x13e04  ┐ the (p1,p2,p3) source triple
+      payload[0x26] -> gp-0x13e03  │
+      payload[0x27] -> gp-0x13e02  ┘
+   (same msg also carries elapsed time at payload[0x08..0x0b] -> gp-0x13dec as
+    h*0xe10+m*0x3c+s, and a field at payload[0x24].)
+ - FUN_00044dc4(p1,p2,p3,p4) maps the stored triple to a display state code: e.g.
+   (1,1,{1,6,9,10})->4, (1,1,0x12)->1, (1,2,0x23)->5, with a big nested range table for
+   (1,2,*). (Uses the alternate globals -0x13e01/-0x13e00/-0x13dff when p4==0x27.)
+ - CORRECTION: gp-0x13d47 (earlier wrongly called the source byte) is a GA-Net frame
+   CONSTANT: its only writer FUN_00048840 @0x489a8 stores 0xae.
+Main-CPU patch (E1): the builder of the kind-0x18 MiconMsg must place the iPod source
+   triple at payload[0x25..0x27] (+[0x04]) while CarPlay plays, instead of CarPlay's.
+   Patch the SERIALIZED outgoing bytes, not AV's internal source state (audio safety).
+   OPEN: the builder address (likely AV.exe; AV.exe is only partially disassembled --
+   618 funcs -- needs a full sweep) and the iPod vs CarPlay triple VALUES.
+
+================================================================================
+E2 -- FEED THE TEXT (producer MEASURED; bridge chosen; offsets OPEN)
+================================================================================
+Producer (NEventWatcher.exe): the iAP2 ADCL path fills a NIPodTrackInfoMessage
+  (RTTI .?AVNIPodTrackInfoMessage@@ @0x35e2ac). Field setters logged at refs
+  title@0x235f80, album@0x235fc0, artist@0x236000; completion GetTrackInfoResponseEnd
+  @0x236388 (all fields valid here). Upstream entry ADCL_iAP2_AplReceiveNowPlayingUpdate
+  @0x26313c -> SendPostThread -> sequencer.
+Bridge choice: the REAL iPod track data is hardware-originated and NDeviceLib state is
+  PER-PROCESS (Player's copy != NEventWatcher's), so cross-process injection via
+  NDeviceLib setters is NOT viable. Use NEventBaseLib (shared IPC all three link):
+  NEventWatcher posts the completed fields -> a Player CONSUMER HOOK fills a track
+  record and calls FUN_0025814c/FUN_00038320. => E2 = 2 binaries (NEventWatcher
+  producer post + Player consumer hook).
+  OPEN: exact NIPodTrackInfoMessage field offsets at End; the producer function entry
+  to hook; the Player consumer insertion point + record synthesis.
+
+================================================================================
+CODE CAVES (MEASURED, zero-fill tails of executable .text)
+================================================================================
+  CarPlay.exe     .text 0x11000-0x44fff   CAVE @0x44e00  512 B
+  AV.exe          .text 0x11000-0xadfff   CAVE @0xad047  4025 B
+  Player.exe      .text 0x11000-0x321fff  CAVE @0x321600 2560 B
+  NEventWatcher   .text 0x11000-0x264fff  CAVE @0x264fbc 68 B  (small; rescan for more)
+
+================================================================================
+REMAINING STATIC WORK (scoped; none require the GA-Net rig)
+================================================================================
+ 1. AV.exe: full disassembly sweep, then locate the kind-0x18 MiconMsg builder and read
+    the iPod vs CarPlay source triple values at payload[0x25..0x27]/[0x04]. (E1 bytes.)
+ 2. NEventWatcher: exact NIPodTrackInfoMessage field offsets + the completion function
+    entry to hook (force-disassemble the 0x235f80-0x236388 region). (E2 producer bytes.)
+ 3. Player: the consumer-hook site; confirm a track record can be synthesized and
+    FUN_00038320 called while CarPlay is the active source. (E2 sender bytes.)
+ 4. LIVE verification only (GA-Net capture, after a first flash): title/artist/album
+    SLOT ORDER; that the iPod state actually emits GA-Net text; Player-vs-AV part-0x3d
+    bus consistency (send only while CarPlay active + Player iPod idle).
+
+================================================================================
+TOOLING (committed, reusable): tools/ghidra/DisasmAllV850.java (full-disassembly sweep,
+works for V850 and SH4), ReconMasq.java (caves + string/import recon), ScanStoreDisp.java
+(displacement scan for gp-relative globals), GlobalWriters.java (data-write xrefs).
+Projects: crv-bcan (V850, now fully disassembled), crv-wince (SH4; AV.exe still partial).
