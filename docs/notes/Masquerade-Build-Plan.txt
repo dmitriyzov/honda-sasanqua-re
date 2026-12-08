@@ -96,6 +96,38 @@ P2 (CarPlay.exe, E2): a cave stub @0x44e00 that, on a CarPlay now-playing update
    insertion point where the 3 text fields are simultaneously valid; the f5 field
    mask values; which RN_ExtDisp part id = iPod vs the CarPlay status part.
 
+E2 PRODUCER + BRIDGE (recon pass "option a", 2026-12-08)
+--------------------------------------------------------
+PRODUCER LOCATION (MEASURED): in NEventWatcher.exe the iAP2 ADCL path completes a
+NIPodTrackInfoMessage (RTTI .?AVNIPodTrackInfoMessage@@ @0x35e2ac). The field setters
+and completion are a tight cluster:
+  GetTrackInfoResponseSetTrackTitle  ref @0x235f80
+  GetTrackInfoResponseSetAlbumName   ref @0x235fc0
+  GetTrackInfoResponseSetArtistName  ref @0x236000
+  GetTrackInfoResponseEnd            ref @0x236388   <-- all fields valid here
+Upstream: ADCL_iAP2_AplReceiveNowPlayingUpdate (@0x26313c) -> SendPostThread -> ADCL
+sequencer issues GetTrackInfo requests -> responses fill the message. So the hook point
+(where Title+Artist+Album are simultaneously valid) is at/after the End site ~0x236388.
+NOTE: a clean decompile of this exact function is currently blocked by SH4 undefined-
+code at the cluster (no prologue found by ScanBackDecomp; "no function" from DecompAt)
+-> next pass must force-disassemble the region to read the completed-object pointer and
+field offsets. Deferrable; location is pinned.
+
+BRIDGE OPTIONS (how the text gets from NEventWatcher to a bus sender):
+ B-NDeviceLib (CLEANEST, UNCONFIRMED): the REAL-iPod path is device -> NDeviceLib ->
+   Player OnTrackInfoEvent (FUN_0020c470) -> RN_ExtDisp_iPod, entirely inside Player
+   with NO cross-process post. NDeviceLib is shared (both NEventWatcher and Player link
+   it). IF NEventWatcher can call NDeviceLib's iPod track-info setters/event entry that
+   the real iPod uses, Player emits RN_ExtDisp_iPod with ZERO Player patch -- E2 becomes
+   one producer-side hook. UNCONFIRMED: that those NDeviceLib entrypoints are callable
+   from NEventWatcher and that they drive Player's OnTrackInfoEvent (real iPod may feed
+   them from a different NDeviceLib internal). Check NDeviceLib-Player-Setter-* notes +
+   Player-iPod-Event-Handlers-Decomp next.
+ B-NEventBase (FALLBACK): NEventWatcher posts the NIPodTrackInfoMessage over shared
+   NEventBaseLib to a Player consumer that is patched to emit RN_ExtDisp_iPod. Needs a
+   Player-side hook too (2 binaries for E2).
+Which bridge is viable is THE pivot for E2 size (1 hook vs 2). Resolve before bytes.
+
 REMAINING UNKNOWNS / RISKS (honest)
 -----------------------------------
 1. OPEN (static): exact source-id store instruction in AV's kind-0x18 serializer (P1).
