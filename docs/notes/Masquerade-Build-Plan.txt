@@ -1,0 +1,103 @@
+CarPlay->iPod masquerade: byte-level BUILD PLAN (recon pass, 2026-12-08, Claude)
+================================================================================
+Status: RECON COMPLETE, NO BYTES WRITTEN YET. This is the plan to approve before
+patching. Confidence markers: MEASURED (seen in firmware) / INFERRED / OPEN.
+Builds on Radio-Side-Injection-Analysis.txt and the AV-* / SubCPU-* notes.
+
+GOAL
+----
+While CarPlay is the active/playing source, make the HU behave on its OUTPUT buses
+as if iPod were playing, carrying CarPlay's now-playing text, so the sub-CPU emits
+iPod-family now-playing on GA-Net (which the ESP32->DUET bridge then relays to the
+old iMID). Main-CPU-only (no sub-CPU/V850 write) so deployment is a reversible SD
+swap / USB flash with no brick vector.
+
+TWO EFFECTS NEEDED (both feed the sub-CPU; the sub-CPU then drives GA-Net normally)
+----------------------------------------------------------------------------------
+E1 = sub-CPU display state must be the iPod screen, not the CarPlay/"Apps" screen.
+     MEASURED (crv-bcan): sub-CPU FUN_00044dc4 (display-state selector) keys on a
+     source triple in gp-globals (-0x13e02..-0x13e05) written by FUN_00040b48 on
+     MiconMsg KIND 0x18, distinguishing iPod 0x75 / USB 0x63 / CarPlay 0xf3. So the
+     MAIN-CPU message that carries the source id to the sub-CPU on kind 0x18 must
+     carry 0x75 (iPod) instead of 0xf3 (CarPlay) while CarPlay plays.
+E2 = the iPod screen must be fed CarPlay's Title/Artist/Album, i.e. RN_ExtDisp_iPod
+     text frames (f5) must be emitted while CarPlay plays, and the sub-CPU's field
+     polls (f1/f3/f4) answered.
+
+BINARIES (MEASURED via import tables + recon)
+---------------------------------------------
+Only CarPlay.exe imports RNCommLib AND MiconMsgLib AND DiPOAdapter/DipoClient, and
+holds the DiPO now-playing (nowplaying string @0x6e1f8; NIPodTitleInfo/ArtworkInfo).
+AV.exe owns the audio-source / RN mode reporting (RN_ExtDisp part 0x34 + AMM).
+NEventWatcher decodes iAP2 track fields but CANNOT send (no RNCommLib import).
+=> 2-binary patch: AV.exe (E1 source byte) + CarPlay.exe (E2 text sender). Both are
+   NAVI-section WinCE user binaries -> USB/SD flash, no SYS/sub-CPU write.
+
+CODE CAVES (MEASURED by ReconMasq cave scan; both inside an executable .text block)
+-----------------------------------------------------------------------------------
+CarPlay.exe  .text 0x11000-0x44fff  -> CAVE @0x44e00, 0x200 (512) bytes zero-fill.
+AV.exe       .text 0x11000-0xadfff  -> CAVE @0xad047, 0xfb9 (4025) bytes zero-fill.
+Both are tail-of-.text padding; verify still zero in the on-disk image before use
+and that the section is mapped executable at runtime (PE .text is RX).
+
+CARPLAY.EXE SEND PRIMITIVE (MEASURED, FUN_0003b388 / FUN_0003b440 / FUN_00060038-style)
+---------------------------------------------------------------------------------------
+RN_ExtDisp frames are built by an RNCommLib ordinal sequence, all thunked via
+PTR_PTR_Ordinal_* pointers in CarPlay's literal pools; import slots at 0x8c9xx:
+  open  = Ordinal_121(channelHandleDAT)         -> returns msg handle
+  appendByte(h, b)  = Ordinal_130(h, b)
+  appendBlob(h, p, len) = Ordinal_131(h, p, len)   (seen in AV FUN_00060038)
+  getbuf = Ordinal_98()
+  send   = Ordinal_138(h, buf, 2, 0,0,0,0)         (channel 2)
+Existing minimal senders: FUN_0003b388 (1-byte status), FUN_0003b440 (2-byte).
+These are the "Apps"/RN_ExtDispCarPlay status path. A cave stub can reuse the SAME
+ordinal thunks to emit RN_ExtDisp_iPod f0/f2/f5. (The f5 TEXT payload layout is in
+Radio-Side-Injection-Analysis.txt sec.1/4: u32, u32 field-mask, 5 text blobs, 6 u32,
+{u16,u8,u8} date, bool, blob; ONE field per message, mask says which is valid.)
+
+AV.EXE SOURCE REPORTING (MEASURED)
+----------------------------------
+FUN_00060038 = RN_ExtDisp part-0x34 source-record sender (DAT_000600c0 = 0x34000000);
+  ships a 5-byte source record param_2[0..4] (open121/append130/blob131/get98/send138).
+FUN_00059b04 = source-notify over the message-builder (Ordinal_152/879/260), same
+  5-byte record param_2[0..4].
+FUN_0002f9dc = AVSystem::OnRN_AudioModeManager notify (mode bytes param_2[0..2]).
+MiconMsg kind-0x18 serializer (the sub-CPU-facing one for E1): call sites cluster
+  near AV 0x32c00-0x32c54 (MiconMsgLib ordinals 6101/4518/1824/585) but Ghidra did
+  NOT define a function there -> needs raw disasm / force-create to pin the exact
+  instruction that writes the source-id byte. THIS IS THE ONE UNPINNED PATCH POINT.
+
+PLANNED PATCHES (to finalize in the next pass, bytes NOT yet written)
+---------------------------------------------------------------------
+P1 (AV.exe, E1): at the MiconMsg kind-0x18 source serializer, when the source byte
+   == 0xf3 (CarPlay), emit 0x75 (iPod) INSTEAD. Implement as a redirect from the
+   serialize site into the AV cave @0xad047: stub does "if byte==0xf3 -> 0x75" then
+   returns. DESIGN RULE (risk control): patch the OUTGOING serialized byte only, NOT
+   AV's internal source/mode state variable, so audio routing/AMM keep treating the
+   source as CarPlay (avoids breaking CarPlay audio). OPEN: exact instruction+offset
+   of that byte store; confirm it is display-only.
+P2 (CarPlay.exe, E2): a cave stub @0x44e00 that, on a CarPlay now-playing update
+   (hook near FUN_0002efb0 / the DiPO now-playing response path), formats and sends
+   RN_ExtDisp_iPod f0/f2/f5 from the held Title/Artist/Album via the ordinal
+   primitive above, and answers the sub-CPU f1/f3/f4 field polls. OPEN: exact hook
+   insertion point where the 3 text fields are simultaneously valid; the f5 field
+   mask values; which RN_ExtDisp part id = iPod vs the CarPlay status part.
+
+REMAINING UNKNOWNS / RISKS (honest)
+-----------------------------------
+1. OPEN (static): exact source-id store instruction in AV's kind-0x18 serializer (P1).
+2. OPEN (static): CarPlay now-playing hook point + f5 field mask + iPod part id (P2).
+3. OPEN (live only): title/artist/album SLOT ORDER -- settle with a per-slot marker
+   test build read on the car; cannot be proven statically.
+4. OPEN (live only): two-senders-of-part-0x3d bus consistency -- Player.exe is the
+   registered iPod-ExtDisp owner; send only while CarPlay active + Player iPod idle.
+5. OPEN: whether GADISP keys its state on MiconMsg kind 0x18 (assumed, MEASURED on
+   the sub-CPU read side) vs also RN_ExtDisp part 0x34 -- if the latter, P1 must also
+   touch AV FUN_00060038's source byte. Check SubCPU-GADISP-SourceToState-Disasm.txt.
+
+DEPLOYMENT (unchanged, from LoadingApp-VersionGate.txt + mef_repack --drop)
+---------------------------------------------------------------------------
+Patch NAVI bytes (AV.exe + CarPlay.exe live in the NAVI/WinCE image) -> rebuild with
+tools/mef/mef_repack.py --drop SYS_INF,LDA_INF -> bump VER/VER_STR (same length) ->
+USB flash, read SER_MSG.LOG on the first attempt. SD-card swap is the recovery path.
+NOTE: no flash has been performed yet; the update route is UNPROVEN on hardware.
