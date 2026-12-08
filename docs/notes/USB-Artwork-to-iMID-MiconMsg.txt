@@ -322,3 +322,33 @@ NEXT STATIC IDEAS (not yet done): resolve the gp base (from startup gp-init) so 
   gp-0x3acc/0x3ad0/0x3ad8 writers become findable -> that yields the submitter (who may
   handle both small text and bulk image) AND the command nibbles; also decompile the
   CSIB HAL op-0x10 case to see exactly how the command byte hits the chip.
+
+================================================================================
+ROUND 6 (2026-12-08): GA-Net TX SUBMITTER found; it is GENERIC/type-tagged
+================================================================================
+NOTE on method: resolving gp-relative WRITERS needed no gp absolute value - ScanStoreDisp
+matches the gp-disp scalar directly (earlier "nothing found" was an arg-passing bug:
+ScanStoreDisp takes ONLY numeric args, prints to the log; never pass it an outfile).
+Writers of the ch2 engine control block (gp-0x3ac8 state etc.) found:
+  FUN_000a4f66 @0xa4f70 sets state=1 (START A FRAME)  <- THE SUBMITTER
+  FUN_000a50fe / FUN_000a51fc = the engine's own state transitions (state 3/6..).
+SUBMITTER FUN_000a4f66(msg) - MEASURED: copies a 0x18-byte frame descriptor from
+  *(msg+0xc), reads a TYPE/count byte (-> gp-0x3abe, value 1..5), and from the type sets
+  up to THREE buffer segments (ptr+len): header (gp-0x3acc/len gp-0x3ac2), data
+  (gp-0x3ad0/len gp-0x3ac4), extra (gp-0x3ad4/gp-0x3ac6); then state=1 + kick
+  (thunk_FUN_ram_000a50c4). => the GA-Net TX is a GENERIC, TYPE-TAGGED, up-to-3-segment,
+  content-agnostic transmitter. A chunked artwork frame (large data segment) fits it the
+  same as a small text/status frame; NOTHING here is text-only.
+WALL (honest): FUN_000a4f66's callers dead-end at a thunk (thunk@0xa4f64 -> 0xa5040 ->
+  0xa4f66) with NO data-table refs -> the frame SOURCES are posted via the RTOS mailbox,
+  not statically linked. So "which TYPE value = artwork" and "is a type actively used for
+  artwork" are NOT resolvable by the call graph. The frame descriptor is built by a poster
+  behind the mailbox (candidate enqueue FUN_000d284c(task,group,msgid,buf,len) per the
+  which-wire note).
+NET (firmware-only, honest): the GA-Net TX path is now FULLY identified end-to-end
+  (submitter FUN_000a4f66 -> engine FUN_000a5378 -> CSIB ch2 -> chip) and PROVEN generic/
+  image-capable. What firmware alone still cannot show: that artwork is actually submitted
+  (type value + poster behind the RTOS mailbox). To close that: crack the mailbox (find
+  the GA-Net-task posters via the enqueue FUN_000d284c), OR a bus capture. This is a far
+  stronger position than ROUND 3's "walled, need the car": the only true unknown is now the
+  mailbox poster, not the whole TX path.

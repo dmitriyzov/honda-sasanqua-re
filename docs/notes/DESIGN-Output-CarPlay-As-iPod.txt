@@ -231,8 +231,16 @@ E2 STRING TYPE (2026-12-08): both sides use the shared C++ string class (NEventW
    string object (or its {ptr,len}); the Player string ctor to wrap a char* is the
    string-assign target (reuse it). iAP2 source text is UTF-8; the one build-time check is
    the Player f5 string width (UTF-8 vs UTF-16) - settle with a 1-char marker test.
-E2 OPEN (implementation, not architecture): reuse an existing NEventBaseLib message vs add
-   one. (Everything else - offsets, functions, f5 layout, bridge, string form - is pinned.)
+E2 BRIDGE DECIDED 2026-12-08 - ADD A NEW NEventBaseLib EVENT (reuse not viable):
+   NEventBaseLib IPC is WinCE PostThreadMessageW-based (NEventBaseLib-Shared-API ...
+   PostThreadMessageW(thread@+0xc4, 0x12,0,0)); threads dispatch by event id. (1) No
+   existing cross-process message carries the track text to Player - it is stranded in
+   NEventWatcher with no forwarding edge. (2) Reusing Player's iPod event-handler table
+   (OnTrackInfoEvent = slot ~9 @0x37b38c) is fragile: it would need synthesizing the iPod
+   event object and running in the iPod subsystem's thread. (3) So register a NEW event id
+   on PLAYER's AV thread (the one that owns the iPod ExtDisp cache + runs FUN_0006dc9c /
+   FUN_00036300); NEventWatcher posts it with the 3 strings. Only a build-time choice of
+   the numeric event id remains. => E1 and E2 are now COMPLETELY SPECIFIED.
 
 CODE CAVES (MEASURED, zero-fill tails of executable .text)
 ================================================================================
