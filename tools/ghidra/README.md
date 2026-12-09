@@ -31,7 +31,7 @@ Re-dump after changing names/types (a few minutes for crv-bcan, longer for HMIMa
 tools/ghidra/rebuild-crv-bcan.sh [projectDir] [projectName]    # default: firmware/GhidraProjects crv-bcan
 ```
 
-Import → `DisasmAllV850` → `SetGpTp` (gp=0x03FF810C, tp=0, iRAM block, re-analyse) →
+Import → `DisasmAllV850` → `AddMemRefs` (xRAM 0x03FE4000, CAN 0x03FEC000) → `SetGpTp` (gp=0x03FF810C, tp=0, iRAM block, re-analyse) →
 `DefineTableFuncs` ×2 (RTOS dest→handler table + dispatcher cases) → `StateTables` (per-task
 state×event action routines) → `FixCA850Glue` ×2 → `ApplyTypes types/v850_subcpu.h` →
 `ApplyNames names/crv-bcan.names.csv`. Verified 2026-12-09 on a fresh import.
@@ -78,6 +78,7 @@ table targets) a function first.
 |---|---|---|
 | `DumpDecomp` | `outdir [timeout]` | Decompile every function to `<prog>.c` + `<prog>.index.tsv`. |
 | `SetGpTp` | `gp tp ramStart ramLen [reanalyze]` | Create iRAM block, set gp/tp register context. |
+| `AddMemRefs` | `[name start len volatile]...` | Add memory blocks, then create references with only the constant-propagation analyzer (safe after the glue fix). |
 | `DefineTableFuncs` | `table count prefix [nullPtr]` | Create+name functions at every code pointer in a table. |
 | `StateTables` | `out` | Find each `task_h*` state×event jump table, define + name its action routines. |
 | `FixCA850Glue` | `CTBP [dry]` | The callt/stub fix above (idempotent; run twice). |

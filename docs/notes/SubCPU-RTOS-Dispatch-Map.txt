@@ -11,6 +11,10 @@ firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c (query with rg).
    mov 0x2ae10,r6 ; ldsr r6,CTBP ; zero RAM ; jarl 0xccd20 (rtos_start)
    => gp = 0x03FF810C, tp = 0, sp = 0x03FFEC70, ep = 0x03FF0000, CTBP = 0x2AE10.
    gp-relative -> absolute: addr = 0x03FF810C + disp  (e.g. gp-0x269 = 0x03FF7EA3).
+   RAM in use: 0x03FE4000-0x03FE8FFF and 0x03FF0000-0x03FFE46F (measured from every global
+   the code touches); CAN controller registers at 0x03FEC000 (ch0) / 0x03FEC600 (ch1). The
+   Ghidra program has blocks xRAM 0x03FE4000+0x8000, CAN 0x03FEC000+0x1000 (volatile) and
+   iRAM 0x03FF0000+0x10000 (AddMemRefs.java, SetGpTp.java).
    callt = CA850 prologue/epilogue glue: idx 0x00-0x1d = "prepare {regs},N ; ctret",
    0x1e-0x3b = "dispose N,{regs},[lp]". Functions are laid out B: body ... epilogue callt,
    E = B-2: br S, S: callt <prologue> | prepare ; br B. FixCA850Glue.java models this.

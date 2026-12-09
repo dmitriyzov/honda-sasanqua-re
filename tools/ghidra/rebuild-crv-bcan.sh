@@ -25,6 +25,7 @@ echo "== 1/2 import (raw binary, V850 LE, base 0x14d00; no auto-analysis)"
 echo "== 2/2 annotate"
 "$H" "$PROJDIR" "$PROJ" -process SYS_INF_subcpu.bin -noanalysis -scriptPath "$HERE" \
   -postScript DisasmAllV850.java \
+  -postScript AddMemRefs.java xRAM 0x03FE4000 0x8000 0 CAN 0x03FEC000 0x1000 1 \
   -postScript SetGpTp.java 0x03FF810C 0x0 0x03FF0000 0x10000 1 \
   -postScript DefineTableFuncs.java 0x223dc 73 task_h 0xcd1c8 \
   -postScript DefineTableFuncs.java 0x22500 73 task_i 0xcd658 \
