@@ -1,48 +1,80 @@
 # The V850 sub-CPU ("Syscon")
 
-Source notes: [notes/SubCPU-Phase3.txt](notes/SubCPU-Phase3.txt),
+Source notes: [notes/SubCPU-RTOS-Dispatch-Map.txt](notes/SubCPU-RTOS-Dispatch-Map.txt),
+[notes/SubCPU-DisplayTask-0x1d-which-wire.txt](notes/SubCPU-DisplayTask-0x1d-which-wire.txt),
+[notes/SubCPU-Phase3.txt](notes/SubCPU-Phase3.txt),
 [notes/Camera-SubCPU-Trace.txt](notes/Camera-SubCPU-Trace.txt),
 [notes/LoadingApp-Syscon-Download-Decomp.txt](notes/LoadingApp-Syscon-Download-Decomp.txt)
 
 NEC/Renesas V850, CA850 compiler. Ships as the `SYS_INF` section (flag 2), downloaded over
 serial by `NDataUpdateSyscon`.
 
-**Import:** Raw Binary, `V850:LE:32:default`, **VA = file offset + `0x14d00`**.
+**Import:** Raw Binary, `V850:LE:32:default`, **VA = file offset + `0x14d00`**. Then run
+[`tools/ghidra/rebuild-crv-bcan.sh`](../tools/ghidra/rebuild-crv-bcan.sh), which does the
+import and every fix below in one go. Every function is also pre-decompiled to
+`firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c` — search that with `rg` first.
 
-## Read this first: `callt` hides function starts
+## Registers and the decompiler fixes
 
-Ghidra reports **zero cross-references** to functions that are obviously called — including
-`FUN_ram_00088ca6` (the GPIO driver) and the RX table base pointer at `0x5ecf0`. The CA850
-`callt` calling convention is why. `MakeFuncBefore.java` is the workaround. The decompiler
-also turns `callt` prologues into `do { } while(true)`, so switch tables must be read from
-the jump table, not from decompiled output.
+`__start` @`0x2aff0` sets **tp = 0, gp = `0x03FF810C`**, sp = `0x03FFEC70`, ep = `0x03FF0000`,
+CTBP = `0x2AE10`. A gp-relative global is at `0x03FF810C + disp`.
 
-This single issue is what currently blocks the `BACK_LT` → `CAMERA_VCC` trace.
+Out of the box Ghidra decompiles this image badly. Three things fix it:
+
+- **gp/tp register context** (`SetGpTp.java`) — globals become real addresses with xrefs.
+- **CA850 `callt` glue** (`FixCA850Glue.java`) — `callt 0x00–0x1d` are prologues
+  (`prepare … ; ctret`), `0x1e–0x3b` epilogues (`dispose … [lp]`). A function is laid out
+  as body, then `E = body-2: br S`, `S: callt <prologue> ; br body`. Ghidra splits that into
+  three functions, loses the parameters and prints `(*(code*)(unaff_CTBP+…))()`. The script
+  merges them and models the glue. **Never run full auto-analysis afterwards** — it re-splits
+  them.
+- **Table-only code** (`DefineTableFuncs.java`, `StateTables.java`) — task handlers and state
+  machine actions are reached only through data tables, so Ghidra never finds them.
+
+## RTOS and messages
+
+Tasks exchange 16-byte messages `{dest, src, code, sub, ptr, len, extra}` posted with
+`rtos_post` @`0xcced4`. `rtos_dispatch` (`0xcd666`) calls the handler for `dest` from the
+73-entry table at `0x223dc`; each handler is a state × event machine. Task roles found so far
+(clock, B-CAN service, MiconMsg receive, GADISP display, display transport, radio tuner, …)
+are listed in [notes/SubCPU-RTOS-Dispatch-Map.txt](notes/SubCPU-RTOS-Dispatch-Map.txt).
+`rtos_post_fields` @`0xd284e` = post(dest, src, code, sub, ptr, len, extra).
 
 ## Message routing
 
-**RX routing table** — VA `0x18880`–`0x18AB4`, 141 records `{id_hi, id_lo, index, group}`.
-Base pointer word at `0x5ecf0`. Group `0x11` is camera:
+**RX table** (messages from the main CPU) — VA `0x18880`–`0x18AB4`, 141 records
+`{group, subid, code, dest task}`. The first two bytes are the MiconMsg wire ID (see
+[06-micon-protocol.md](06-micon-protocol.md)); the message is posted to `dest task` with
+`code`. Task `0x11` handles camera messages:
 
-| idx | handler | idx | handler |
+| wire ID | code | wire ID | code |
 |---|---|---|---|
-| 0x04 | 0x5380 | 0x15 | 0x53c7 |
-| 0x05 | 0x53c0 | 0x16 | 0x53c8 |
-| 0x06 | 0x5381 | 0x17 | 0x5389 |
-| **0x07** | **0x53c1** | 0x18 | 0x538a |
-| 0x12 | 0x5383 | 0x19 | 0x53ca |
-| 0x13 | 0x53c5 | 0x1b | 0x530b |
-| 0x14 | 0x53c6 | 0x22 | 0x6807 |
+| 0x5380 | 0x04 | 0x53c7 | 0x15 |
+| 0x53c0 | 0x05 | 0x53c8 | 0x16 |
+| 0x5381 | 0x06 | 0x5389 | 0x17 |
+| **0x53c1** | **0x07** | 0x538a | 0x18 |
+| 0x5383 | 0x12 | 0x53ca | 0x19 |
+| 0x53c5 | 0x13 | 0x530b | 0x1b |
+| 0x53c6 | 0x14 | 0x6807 | 0x22 |
+
+Groups not in this table (for example `0x27` USB/artwork, `0x2f` GA-Net) are received some
+other way — open.
 
 **TX table** — ~VA `0x18400`–`0x18880`, records `{internal_id, hi, lo, 0, builder32}`:
 int `0x47` → wire `0x5301`, int `0x48` → `0x3127`, int `0x49` → `0x5303`.
 Builders `0x05de78` / `0x05ddf4` are generic serializers.
 
-Post helper: `FUN_000d284c(task, group, msg_id, buf, …, len)`.
+## Serial links
+
+`serial_hal` @`0x8c344` dispatches on channel through the table at `0x1b154`:
+ch1 / ch2 / ch3 = clocked serial (CSIB) at `0xFFFFFD90` / `FDA0` / `FDB0`, ch6–9 = UARTA0–3.
+ch3 carries the display link to the iMID (GA-Net controller, inferred); ch2 the radio-tuner
+link; UARTA1 (the DUET-format port) is never used by this build. Details in the which-wire
+note.
 
 ## GPIO
 
-`FUN_ram_00088ca6` = `setPin(logical_id, value)`, 94 port writes.
+`gpio_set_pin` (`0x88ca6`) = `setPin(logical_id, value)`, 94 port writes.
 Values: `0` low · `1` high · `2` release to input · `4` toggle.
 
 MMIO address = `0x10000 + disp` for `st.b` / `set1` / `clr1` / `tst1 rX,-0xNNN[r0]`.
@@ -62,7 +94,7 @@ you are specifically working on the sub-CPU, **drop `SYS_INF` from your package*
 
 ## Next step for the camera trace
 
-Find the call sites that post internal message `0x47` (→ wire `0x5301`
-`CameraPowerViewModeInfo`) — its payload is the sub-CPU's own view of camera power plus
-view mode. In parallel, run `MakeFuncBefore.java` over the regions referencing
-`FUN_ram_00088ca6` and re-read its switch table to recover pin IDs.
+Find the code that posts TX internal id `0x47` (→ wire `0x5301` `CameraPowerViewModeInfo`) —
+its payload is the sub-CPU's own view of camera power plus view mode — and the task-`0x11`
+action routines that handle `0x53c1` `CameraPowerViewModeCtrlInfo`. Both are greppable in the
+decompile dump.

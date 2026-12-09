@@ -49,8 +49,8 @@ TOC therefore leaves the updater itself unwritten.
 
 ## Filesystem: exFAT is NOT excluded
 
-An earlier hypothesis — that `USBHDProfile` in `MEF_extracted/Registry/default.hv`
-binds only FAT32 and so an exFAT stick never mounts — is **wrong**. The hive
+`USBHDProfile` in `MEF_extracted/Registry/default.hv` does **not** bind only FAT32, so
+an exFAT stick is not ruled out by the registry. The hive
 shows (UTF-16LE strings, offsets in `default.hv`):
 
 ```

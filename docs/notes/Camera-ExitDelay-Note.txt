@@ -63,7 +63,7 @@ HANDOFF — START HERE (future session: backup-camera exit-delay patch)
 ================================================================================
 GOAL: add ~5-7 s delay before the CarPlay HU EXITS backup-camera mode, so shuttling
 R<->D while parking in tight spots doesn't flicker the screen in/out.
-READ FIRST: this whole file; MEMORY.md; DESIGN-CarPlay-to-iMID.txt (firmware architecture);
+READ FIRST: this whole file; MEMORY.md; docs/00-start-here.md (firmware architecture);
   MEF-Section-Checksum-Notes.txt (deployment). This task is INDEPENDENT of the DUET/iMID work.
 
 FIRMWARE-101 (only what this task needs):

@@ -81,8 +81,8 @@ producing a 64 MB "excerpt". Use `grep -n` to find the line, then `sed -n "$L,$(
 `CAMERA_VCC` (8 V supply) *and* `CAMERA_BIT0`/`BIT1` (0–7 V mode select). A message field
 that never carries an "off" value may be the mode select, not the power rail. Confirming
 which is which needed an independent call site in `Diag.exe` writing only ordinal 9934
-with 1/3/15. **This exact conflation produced a confidently wrong conclusion that had to be
-retracted.**
+with 1/3/15. **Mixing the two up leads straight to a wrong "the camera stays powered"
+conclusion.**
 
 **"Mute" in the display state names is audio.** It is the `RN_AudioModeManager`, not video
 blanking. Do not read it as "the screen goes dark".

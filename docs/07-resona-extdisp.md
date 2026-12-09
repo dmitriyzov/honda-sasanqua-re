@@ -3,33 +3,39 @@
 Source notes: [notes/Resona-Protocol-Phase1.txt](notes/Resona-Protocol-Phase1.txt),
 [notes/Resona-ExtDisp-Phase2.txt](notes/Resona-ExtDisp-Phase2.txt),
 [notes/Resona-Parts-and-Routing.txt](notes/Resona-Parts-and-Routing.txt),
-[notes/DESIGN-CarPlay-to-iMID.txt](notes/DESIGN-CarPlay-to-iMID.txt)
+[notes/DESIGN-Output-CarPlay-As-iPod.txt](notes/DESIGN-Output-CarPlay-As-iPod.txt)
 
-"Resona" is the protocol carrying external-display content to the iMID. Transport, parts
-and routing are in Phase 1; per-source payload field layouts in Phase 2.
+"Resona" is the protocol carrying external-display content from the WinCE processes to the
+sub-CPU. Transport, parts and routing are in Phase 1; per-source payload field layouts in
+Phase 2.
 
 Goal of this strand: make CarPlay metadata (title / artist / album / time / artwork flag)
-appear on the iMID the way the iPod source does.
+appear on the iMID the way the iPod source does — by having the head unit output CarPlay
+*as* an iPod source. The full design is
+[notes/DESIGN-Output-CarPlay-As-iPod.txt](notes/DESIGN-Output-CarPlay-As-iPod.txt).
 
-- Part `0x3d` carries the Now Playing payload.
-- Candidate hosts: `CarPlay.exe` sending part `0x3d` directly (it already holds the
-  metadata and `RNCommLib`), or an IPC into `Player` so `Player` emits it (more faithful).
+- Part `0x3d` (`RN_ExtDisp_iPod`, hosted in `Player`) carries the iPod now-playing payload;
+  `f5` sends one text field per message.
+- The hub part `0x34` (`AV.exe`) `f0` tells the sub-CPU the active source. CarPlay reports
+  `0xf3`, which the sub-CPU maps to its "Apps" screen; iPod is `0x75`.
 - Field mapping: title/artist/album/genre/composer → the five `f5` text blobs; time → the
   u32 group; HasArtwork → the bool; ReleaseDate → the date field.
 - **Text-slot order is unproven.** Settle it with a test build using a distinct marker per
-  slot, or a GA-Net capture (the physical iMID wire; **not** B-CAN — B-CAN was measured
-  empty of track text, see [notes/BCAN-RESULT-no-text-on-bcan.txt](notes/BCAN-RESULT-no-text-on-bcan.txt)).
+  slot, or a GA-Net capture.
 
 ## Which wire reaches the iMID
 
 The WinCE side is **bus-agnostic**: every source stops at `RN_GADISP` (part `0x36`) on the
-**sub-CPU**, which alone decides and drives the physical wire to the iMID. Main-CPU firmware
-cannot name that wire. Bus **measurement** gives one half: B-CAN carries no track text; so
-**GA-Net** is the leading candidate *by elimination* — not yet observed (the iMID shows
-nothing today), and a GA-Net capture is the gating experiment. The main CPU also exposes a
-GA-Net *slave-network* interface
-(`MiconMsg_GaNet*` in `MiconMsgLib.dll`: keys, slave enumeration, status, a generic data
-pipe) — separate from this text path. See
+**sub-CPU**, which alone drives the wire to the iMID. On the sub-CPU, GADISP (task `0x0b`)
+hands display frames to the display transport (task `0x1d`), which builds frames with
+IEBus-style 12-bit addressing and sends them through the clocked-serial block at
+`0xFFFFFDB0` — the GA-Net controller interface (inferred). B-CAN was measured to carry no
+track text ([notes/BCAN-RESULT-no-text-on-bcan.txt](notes/BCAN-RESULT-no-text-on-bcan.txt)).
+No GA-Net traffic has been captured on this car yet; that capture gives the frame format.
+See [notes/SubCPU-DisplayTask-0x1d-which-wire.txt](notes/SubCPU-DisplayTask-0x1d-which-wire.txt).
+
+The main CPU also has a separate GA-Net slave-network interface (`MiconMsg_GaNet*`, group
+`0x2f`: keys, slave enumeration, status, a generic data pipe) — not the text path. See
 [notes/GaNet-MiconMsgLib-and-BusAgnostic.txt](notes/GaNet-MiconMsgLib-and-BusAgnostic.txt).
 
 Supporting tables: `reference/AV-AudioSource-ID-Table.txt`,
@@ -40,11 +46,14 @@ Supporting tables: `reference/AV-AudioSource-ID-Table.txt`,
 
 - The 2015–16 iMID has **no usable video input** — depopulated board variant, not a
   firmware-disabled feature. Do not pursue.
-- The head unit has **zero DUET support**. An external ESP32 B-CAN → DUET converter is the
-  "have both" path for the 2012–14 iMID; that bridge and the decoded DUET protocol are in the
+- The head unit does not drive DUET: its DUET-format serial port (UARTA1) is never used by
+  this build, and its iMID connector variant has no DUET pins. An external ESP32 GA-Net → DUET
+  bridge is the path for the 2012–14 iMID; that bridge and the decoded DUET protocol are in the
   sibling repo [honda-imid-duet-re](https://github.com/dmitriyzov/honda-imid-duet-re).
+- There is no native CarPlay instrument-cluster feature in this build
+  ([notes/CarPlay_Metadata_Findings.txt](notes/CarPlay_Metadata_Findings.txt)).
 
 ## Risks noted
 
-A non-`Player` sender of part `0x3d` may race with `Player` on the bus — send only while
-CarPlay is active and `Player`'s iPod source is idle.
+A second sender of part `0x3d` may race with `Player` on the bus — send only while CarPlay is
+active and `Player`'s iPod source is idle.

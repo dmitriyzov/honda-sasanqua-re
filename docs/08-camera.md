@@ -54,9 +54,9 @@ ord 614, wire ID `0x53C1`), built in `UICamera_Utility::vt11` (`0x15682c`) with 
 `Diag.exe` at `0x000dc3f4` is an independent call site that writes **only ordinal 9934**,
 with values 1/3/15 — which proves **9934 is the `CAMERA_BIT0`/`BIT1` view-mode select**.
 
-Which setter (if any) carries `CAMERA_VCC` is **not established**. An earlier claim that
-"the HU never cuts camera power" was based on seeing no field ever written 0, and was
-retracted — that conflates the supply rail with the mode select.
+Which setter (if any) carries `CAMERA_VCC` is **not established**, so whether the HU ever
+cuts camera power is unknown. No field is ever written 0, but that does not show the supply
+stays on — the field seen is the mode select, not the supply rail.
 
 **Confirmed on the car:** the picture stays live for the whole 300 ms hold and does not
 blank before the display leaves camera mode. That settles the display side empirically at

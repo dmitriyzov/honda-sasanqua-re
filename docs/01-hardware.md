@@ -33,9 +33,8 @@ indicative, not proven for this unit — but the **arithmetic** is what matters:
 | `CAMERA_ADPT` | in | Connection detect; camera pulls low when ready |
 
 **`BIT0`/`BIT1` carrying 7 V does not mean the camera is powered** — it means the unit is
-telling the camera which view to use. Power is `CAMERA_VCC`. Conflating these two produced
-a confidently wrong conclusion that had to be retracted; see
-[10-gotchas.md](10-gotchas.md).
+telling the camera which view to use. Power is `CAMERA_VCC`. Conflating the two is an easy
+mistake; see [10-gotchas.md](10-gotchas.md).
 
 `CAMERA_VCC` is **not** hardwired to `BACK_LT` — different voltages (8 V vs 12 V) — and the
 rear camera can be triggered from the diagnostic menu with no 12 V on `BACK_LT`, so reverse

@@ -23,11 +23,15 @@ Organised by what you are trying to do.
 
 ## "I'm working on the sub-CPU"
 
-1. [05-subcpu-v850.md](05-subcpu-v850.md) — image layout, base address, RX/TX routing
-   tables, GPIO layer, and the `callt` problem that hides function starts
-2. [06-micon-protocol.md](06-micon-protocol.md) — the serial protocol between the CPUs
+1. [05-subcpu-v850.md](05-subcpu-v850.md) — image layout, base address, registers, the RTOS
+   task/message model, routing tables, serial links, GPIO
+2. [notes/SubCPU-RTOS-Dispatch-Map.txt](notes/SubCPU-RTOS-Dispatch-Map.txt) — every task
+   identified so far, and how the display path reaches the iMID
+3. [06-micon-protocol.md](06-micon-protocol.md) — the serial protocol between the CPUs
    and the message wire IDs
-3. [../reference/](../reference/) — the tables in CSV
+4. [../reference/](../reference/) — the tables in CSV
+5. [../tools/ghidra/README.md](../tools/ghidra/README.md) — rebuild the annotated Ghidra
+   project with one command, and query the pre-decompiled text dump with `rg`
 
 ## "I'm working on the display / camera"
 
@@ -41,8 +45,9 @@ Organised by what you are trying to do.
 That work now lives in the sibling repo
 **[honda-imid-duet-re](https://github.com/dmitriyzov/honda-imid-duet-re)** — the DUET
 protocol (decoded), the iMID internals, the stock radio, the bridge plan, and the decoder
-tool. What stays *here* is the B_CAN source of that now-playing data: the CarPlay→"iPod"
-masquerade in [07-resona-extdisp.md](07-resona-extdisp.md).
+tool. What stays *here* is the head-unit side: how now-playing leaves this HU (over GA-Net,
+[07-resona-extdisp.md](07-resona-extdisp.md)) and the CarPlay→"iPod" masquerade
+([notes/DESIGN-Output-CarPlay-As-iPod.txt](notes/DESIGN-Output-CarPlay-As-iPod.txt)).
 
 ## "I want a setting in the menu instead of a reflash"
 
@@ -55,7 +60,10 @@ which changes the shape of the problem.
 See the open items at the end of each document. The honest summary:
 
 - `BACK_LT` → `CAMERA_VCC` on the V850 is **not traced**. Both ends are located; the wire
-  between them is not. Blocked on `callt` prologues hiding function starts.
+  between them is not. (The decompile problems that used to block it are fixed; see
+  [05-subcpu-v850.md](05-subcpu-v850.md).)
+- The on-wire GA-Net frame format to the iMID has not been captured; the firmware side is
+  traced to the serial block that feeds the GA-Net controller.
 - Whether `disc_write_image` skips a section whose content already matches was not
   exhaustively decompiled. Assume every listed section is rewritten.
 - `loading_kflg` / `loading_kflg_update` are not fully traced.
@@ -73,5 +81,6 @@ Findings are marked by how strongly they are held:
 - **Inferred** — follows from something verified, with the reasoning shown
 - **Open / unproven** — stated as such, deliberately, so nobody builds on sand
 
-If something is wrong, it is most likely something marked *inferred*. Several claims in
-this repo's history were asserted too strongly, corrected, and the corrections kept.
+If something is wrong, it is most likely something marked *inferred*. Documents state the
+current conclusion only; superseded reasoning lives in git history. Mistakes that are easy
+to repeat are written down as pitfalls, in the present tense.

@@ -1,186 +1,89 @@
-SD BACKUP — REALITY CHECK, AND WHY IT IS PROBABLY THE WRONG SAFETY NET
-======================================================================
-2026-11-16. Prompted by the user asking "the SD card dump seems very involved - have you
-checked?"  Honest answer: NO, I had not. "Back up the internal SD first" was inherited from
-earlier sessions' notes and repeated without ever verifying what it costs or what it buys.
-Checked now. NO FIRMWARE MODIFIED.
+INTERNAL SD CARD: what dumping it costs, and the spare-card swap deployment route
+===============================================================================
+Current state as of 2026-12-09 (research 2026-11-16). No firmware modified.
+Sources: github.com/evy0311/honda-sd-card-tools (README), the author's blog post
+evanhorsley.com/blog/2026/10/26/dumping-the-civic-headunits-internal-flash/ and its comment
+thread (pasted by the owner; JS-rendered, not fetchable). evy0311 = Evan Horsley.
 
-WHAT THE SD DUMP ACTUALLY TAKES (github.com/evy0311/honda-sd-card-tools, README)
----------------------------------------------------------------------------------
-* Hardware: a Teensy 4.1 running the danman fork of the Arduino SD library in SPI mode, wired
-  to an SD breakout (README cites the SparkFun SD Sniffer). Wiring: DAT3/CS->10, CMD/MOSI->11,
-  DAT0/MISO->12, CLK/SCK->13, 3.3 V, GND. No USB card reader will do - raw SD commands in SPI
-  mode are required.
-* The card must come OUT of the head unit and be wired to the breakout. Nothing in-system.
-* The card is CMD42 password-locked. The 16-byte password was recovered by bus sniffing and is
-  published in the README:
+RECOMMENDATION
+  Deploy by patching a COPY of the internal SD image onto a SPARE card and swapping it in
+  (head unit off). The FACTORY CARD IS THE ROLLBACK: swap it back for a bit-for-bit stock
+  unit, with no updater, no NOR write and no sub-CPU involved. The dump is source material for
+  the spare, not a backup. A USB MEF update (NAVI-only) is the alternative route.
+
+  ROUTE A - USB MEF update, NAVI-only package (docs/03-update-process.md)
+    + No hardware work, no opening the unit, no card dump.
+    - Writes the real SD in-system; rollback = re-flash the stock MEF, which needs the unit to
+      still boot its updater. Nobody known has run a MODIFIED package through this updater
+      (evy0311 has no tested patch-only USB package).
+    Safety net for this route: LoadingApp.exe in NOR (untouched when SYS_INF and LDA_INF are
+    dropped) + the stock SwUpdate.mef, hash-verified, re-flashable over USB.
+  ROUTE B - dump the card, patch a copy, flash a spare, swap   <- RECOMMENDED
+    + Physical, perfect rollback. None of the updater/MEF/NOR/sub-CPU risk applies.
+    + Proven by evy0311 on a very similar unit, with published tooling and wiring.
+    - Requires pulling the head unit, a Teensy 4.1 + SD breakout, and a careful dump
+      (unlock + raw read ONLY - never the set/clear password commands).
+  For a safety-related change (backup camera) the instant physical rollback is worth the
+  hardware work. See also memory crv-sd-swap-deployment.
+
+WHAT THE DUMP TAKES (README)
+  * Teensy 4.1 running the danman fork of the Arduino SD library in SPI mode, wired to an SD
+    breakout (README cites the SparkFun SD Sniffer): DAT3/CS->10, CMD/MOSI->11, DAT0/MISO->12,
+    CLK/SCK->13, 3.3 V, GND. A USB card reader cannot do it (raw SD commands in SPI mode).
+  * The card must come out of the head unit.
+  * The card is CMD42 password-locked. Published 16-byte password:
       95 D5 9D E5  86 FD BD 85  8D DD F6 76  5D 96 FE FF
-* Flow: flash the Teensy via platformio, serial monitor at 115200, then
-      python3 dump_raw.py <serial_port> <output_image>
-  (needs Python 3 + pyserial; the script sends i, n, R and checks for a 0x55AA signature).
+  * Flow: flash the Teensy via platformio, serial monitor 115200, then
+      python3 dump_raw.py <serial_port> <output_image>   (Python 3 + pyserial; i, n, R; 0x55AA check)
+  * evy0311: "For the dump, stick to the unlock and raw-read commands. Leave the password set
+    and clear commands alone." / "using the wrong SD commands can lock the card or leave the
+    radio unable to boot."
 
-THE THREE THINGS THAT MATTER MORE THAN THE EFFORT
---------------------------------------------------
-1. THERE IS NO RESTORE PATH. The tool's commands are dump (d), raw dump (R), CID (c), preview
-   (b), block count (n), CRC32 (H/K), unlock (u), set-and-lock (l), clear password (x).
-   There is NO write-image-back command, and restore is not documented at all. A dump you
-   cannot write back is not a rollback capability.
-2. DUMPS CAN LIE. "Read failures are replaced with zero filled sectors to preserve alignment"
-   (R mode); d mode likewise zero-fills and continues. A dump can contain silent zero-filled
-   gaps, so an image may look complete and not be.
-3. THE BACKUP ITSELF CAN BRICK THE CARD. README warnings, verbatim: "Using this password on non
-   Honda cards or incorrect model years may permanently lock the card." / "CMD42 password
-   operations can permanently lock SD cards if misused" / "Always verify the password bytes
-   before issuing SET or CLEAR commands" / "Do not remove power or the SD card during a dump."
-So the prerequisite I kept repeating costs hours and a wiring job, carries its own brick risk,
-can produce a silently incomplete image, and yields no way to restore it.
+LIMITS OF THE DUMP
+  * No restore path: commands are dump (d), raw dump (R), CID (c), preview (b), block count
+    (n), CRC32 (H/K), unlock (u), set-and-lock (l), clear password (x). No write-back.
+  * Dumps can lie: read failures are zero-filled to keep alignment (R and d modes), so an
+    image can look complete and not be.
+  * The tooling itself can brick a card: "Using this password on non Honda cards or incorrect
+    model years may permanently lock the card", "CMD42 password operations can permanently lock
+    SD cards if misused", "Do not remove power or the SD card during a dump."
 
-THE BLOG POST DID SOMETHING ELSE ENTIRELY
-------------------------------------------
-evanhorsley.com/blog/2026/10/26/dumping-the-civic-headunits-internal-flash/ — same author
-(evy0311 = Evan Horsley), 2014 Civic Si, unit NR-241UH4CC50-T, described as "very similar" to
-the CR-V unit. He did NOT dump the SD in hardware. He built a diagnostic app launched from a
-home-screen tile that adds "a bounded, read-only operation to the SD-resident flash driver",
-reads each block twice and compares, and writes a journal to USB.
-Result: 8 MiB of MAIN NOR (2048 blocks x 4 KiB), every block agreeing, in "about two minutes".
-No desoldering, no disassembly. But: "It backs up the targeted main flash, not every chip in
-the unit", write/erase routines were identified in the driver but "that is not the same as
-having a tested restore procedure", and the images are "staying private for now".
-NOTE: the page's comments are JS-rendered and were not retrievable by fetch. The user reports a
-~4-day-old discussion there (~2026-11-12) that has NOT been read yet.
-
-SIZE ARITHMETIC: WHERE OUR PATCH ACTUALLY LANDS
-------------------------------------------------
-  NAVI  0x04ad33bc = 74.8 MiB      <- contains HMIManager.exe, our 2-byte patch
-  LDA   0x00257a7b =  2.4 MiB      <- LoadingApp.exe, the updater, loadaddr 0x24000000
-  SYS   0x0016b300 =  1.4 MiB      <- V850 sub-CPU
-  blog's main NOR  =  8.0 MiB
-74.8 MiB CANNOT fit in an 8 MiB NOR - and the conclusion survives any plausible NOR size.
-=> NAVI (and SSI/DATA) live on the INTERNAL SD CARD. LDA (2.4 MiB) fits in NOR and is loaded at
-0x24000000. This matches the blog's "SD boot metadata" in flash carrying lengths and checksums
-that matched the SD baseline, and matches LoadingApp having both WriteSdCard* and
-WriteNorFlash* paths.
-CAVEAT: the 8 MiB figure is from the Civic unit, "very similar" but not proven identical to the
-CR-V Sasanqua. The arithmetic, not the exact figure, is what carries the conclusion.
-
-CONSEQUENCE FOR THE PLANNED FLASH
-----------------------------------
-Our patch targets the SD. The updater that would recover it lives in NOR. With SYS_INF and
-LDA_INF dropped from the package, NOTHING we write touches NOR or the sub-CPU - the recovery
-mechanism is in a physically different device from the thing being modified.
-So the real safety net is:
-  (a) LoadingApp.exe in NOR, untouched, and
-  (b) the stock SwUpdate.mef, hash-verified intact, re-flashable over USB.
-NOT an SD image. Recommend DROPPING the SD-backup prerequisite for this specific change, and
-saying so plainly rather than leaving the old advice in place.
-Independent support from the blog: the CR-V update "replaces the SD updater before continuing"
-- i.e. LDA replacement is a real step in the stock flow, and skipping it is a genuine risk cut.
-
-KNOWN-IN-THE-WILD FAILURE MODES (from the blog, worth recognising if they appear)
----------------------------------------------------------------------------------
-boot loops; broken touch interaction; "an updater that eventually complains about reading a
-CD-ROM". That last one is notable: our state machine is literally disc_* and supports both CD
-and USB sources (NCDDriver / NUSBDriver in DiscLoadingReady), so a USB-source failure plausibly
-degrades into a CD-ROM complaint.
-
-STILL OPEN
-----------
-* The blog's comment thread (~2026-11-12) - not read. Could contain a newer method, a restore
-  path, or someone's brick/recovery experience. ASK THE USER TO PASTE IT.
-* Whether a NOR dump via the blog's software approach is worth replicating here as the real
-  backup (it would cover LoadingApp + boot metadata, the parts we are NOT touching - so
-  arguably unnecessary for this change, and useful mainly before any future LDA/SYS work).
-
-
-=====================================================================
-THE COMMENT THREAD — READ 2026-11-16 (user pasted it; JS-rendered, not fetchable)
-=====================================================================
-Participants: @evy0311 (owner, Evan Horsley), @myname24 (2014 Civic EX), @tlonic (2016 CR-V
-with the CarPlay beta + 2016 Fit).
-
-CONFIRMS THE COST
------------------
-evy0311, verbatim: "The dump is pretty involved. I had to pull the head unit, access the
-internal SD card, and use a Teensy 4.1 and an SD breakout board to unlock it and read it sector
-by sector." And: "For the dump, stick to the unlock and raw-read commands. Leave the password
-set and clear commands alone." And: "using the wrong SD commands can lock the card or leave the
-radio unable to boot."
-So the user's instinct was right and my inherited advice was wrong-headed.
-
-THE PART THAT CHANGES THE PLAN — A SWAP-CARD DEPLOYMENT ROUTE
---------------------------------------------------------------
-evy0311 did NOT deploy his patch by USB update. Verbatim:
+HOW evy0311 DEPLOYED HIS PATCH (same shape as ours: an SH4 byte poke)
   "I installed the DAP patch by modifying a full image of the head unit's internal SD card and
-   booting it from a spare card. I don't have a tested DAP-only USB update package."
-  "Flash the entire modified image to a separate SD card, swap it in with the head unit powered
-   off, and boot normally. KEEP THE ORIGINAL CARD FOR RECOVERY."
-  "Thats why i recommend dumping it only, and flashing to a separate card."
-THIS INVERTS MY EARLIER FRAMING. I had treated the dump as "make a backup image", judged it
-expensive and restore-less, and concluded it was the wrong safety net. In evy0311's workflow
-the dump is NOT the backup - THE ORIGINAL CARD IS THE BACKUP, and the dump is just the source
-material for building a modified spare. Rollback becomes: power off, swap the factory card
-back in. Bit-for-bit stock, instant, with no updater, no NOR write and no sub-CPU involved.
-That is a far better rollback than re-flashing a MEF over USB.
+   booting it from a spare card." / "KEEP THE ORIGINAL CARD FOR RECOVERY."
+  His patch: in MIrrorLink.exe the device-attestation routine (his build: VA 0x6A03C, called by
+  0x687A0) had its prologue E6 2F 86 2F 96 2F replaced by 01 E0 0B 00 09 00 (mov #1,r0 / rts /
+  nop) - "PRESERVE THE MAIN OS IMAGE'S 32-BIT CHECKSUM." The SD-resident executables are the
+  same SH4 PEs as our NAVI section.
+  Card facts: microSD in an adapter or full-size SD both work; factory Civic card 4 GB, tested
+  8 and 16 GB fine; keep close to factory size; navigation units use 16 GB cards.
 
-HIS PATCH IS THE SAME SHAPE AS OURS (SH4 byte poke on the SD-resident OS image)
--------------------------------------------------------------------------------
-  "In the Windows CE main OS image, find the initial MirrorLink device-attestation routine in
-   MIrrorLink.exe. On my build it was at virtual address 0x6A03C, called by 0x687A0. Verify the
-   routine and caller on your build before using those addresses."
-  "On my build, I replaced E6 2F 86 2F 96 2F with 01 E0 0B 00 09 00 (mov #1,r0, rts, nop) so
-   the routine immediately returns success. PRESERVE THE MAIN OS IMAGE'S 32-BIT CHECKSUM."
-(E6 2F 86 2F 96 2F = mov.l r14,@-r15 / mov.l r8,@-r15 / mov.l r9,@-r15, a standard SH4
-prologue - so the SD-resident exes are the same SH4 PEs we have been reading, and the
-"Windows CE main OS image" on the card is the same content as our NAVI section.)
+WHERE THINGS LIVE (size arithmetic)
+  NAVI 0x04ad33bc = 74.8 MiB (contains the WinCE apps), LDA 0x00257a7b = 2.4 MiB (LoadingApp,
+  loadaddr 0x24000000), SYS 0x0016b300 = 1.4 MiB (V850). The blog's main NOR is 8 MiB on the
+  Civic unit (NR-241UH4CC50-T, "very similar", not proven identical). NAVI cannot fit in NOR,
+  so NAVI (and SSI/DATA) live on the internal SD; LDA fits in NOR. Consistent with the blog's
+  "SD boot metadata" in flash and LoadingApp's WriteSdCard*/WriteNorFlash* paths. The stock
+  CR-V update "replaces the SD updater before continuing", so dropping LDA from a package is a
+  real risk cut.
 
-CARD FACTS
-----------
-  "Micro SD card in an adapter vs a full size SD card wont matter; as long as it is a good
-   quality SD card you will be set. The factory one in my civic is 4gb, but really any size
-   above that should work. I tested with both an 8gb and 16gb card and both were fine... try to
-   keep it closer to the factory size if possible."
-  "For reference, the navigation unit SD cards are 16gb due to the large size of all the
-   navigation files."
+THE BLOG'S OTHER METHOD (NOR read in software)
+  A diagnostic app launched from a home-screen tile adds a bounded, read-only operation to the
+  SD-resident flash driver, reads each block twice, compares, and journals to USB: 8 MiB of
+  main NOR (2048 x 4 KiB) in about two minutes, no disassembly. It covers the main flash only,
+  there is no tested restore, and the images are private. Relevant mainly before any future
+  LDA/SYS work.
 
-DIRECTLY RELEVANT TO US: HE WANTS EXACTLY OUR CAR'S IMAGE
-----------------------------------------------------------
-@tlonic offered dumps from a 2016 CR-V running the CarPlay beta. evy0311: "That would be super
-helpful, especially the CR-V with working CarPlay. It sounds like the same beta I've been using
-for the native CarPlay experiments... I already have the beta update package, but a full SD
-image from a unit that boots and runs CarPlay would let me compare the installed firmware and
-boot layout against the update files. If you only do one, I'd start with the CR-V."
-The user HAS that car. There is a direct collaboration opening here: the author of the dump
-tooling wants a CR-V CarPlay SD image and would almost certainly help with the dump.
+FAILURE MODES SEEN IN THE WILD (blog)
+  Boot loops; broken touch; an updater that "eventually complains about reading a CD-ROM" (our
+  updater state machine is disc_* with CD and USB sources, so a USB failure can surface as a
+  CD-ROM complaint).
 
-REVISED RECOMMENDATION (supersedes "drop the SD-backup prerequisite" above)
----------------------------------------------------------------------------
-Two routes now, and they are genuinely different trades:
-
-ROUTE A - USB MEF update, NAVI-only package (what this session has been building toward)
-  + No hardware work, no opening the unit, no card dump.
-  + The header/updater behaviour is now well understood (LoadingApp-VersionGate.txt).
-  - Writes the real SD in-system; rollback means re-flashing the stock MEF, which requires the
-    unit to still boot its updater.
-  - Nobody known has ever run a MODIFIED package through this updater. evy0311 explicitly does
-    not have a tested patch-only USB package.
-
-ROUTE B - dump the card, patch a copy, flash a SPARE card, swap  <-- RECOMMENDED
-  + Rollback is physical and perfect: keep the factory card, swap it back.
-  + No updater, no MEF repack, no header surgery, no NOR write, no sub-CPU download. The entire
-    risk stack this session mapped simply does not apply.
-  + Proven by evy0311 on a very similar unit, with published tooling and wiring.
-  - Requires pulling the head unit, a Teensy 4.1 + SD breakout, and a careful dump
-    (unlock + raw read ONLY - never the set/clear password commands).
-  - Need a good-quality spare card near the factory size.
-Given this is a BACKUP CAMERA - safety-related - the instant physical rollback is worth the
-hardware work.
-
-OPEN QUESTION FOR ROUTE B (must be answered before patching a card)
---------------------------------------------------------------------
-WHERE IS THE CHECKSUM THAT COVERS THE PATCHED IMAGE? evy0311 says "preserve the main OS image's
-32-bit checksum", implying it is fixable within the image. But the blog also says the NOR holds
-"SD boot metadata" with "lengths and checksums that matched the SD baseline". If the authoritative
-checksum lives in NOR rather than on the card, patching the card alone would fail verification
-and NOR would also need updating - which would reintroduce exactly the risk Route B avoids.
-He patched and booted a spare card successfully, so it is evidently solvable; we just do not yet
-know which copy matters. RESOLVE THIS FIRST - and it is a good question to ask him directly.
+OPEN
+  * Where the checksum that covers a patched SD image lives: evy0311 says preserve "the main OS
+    image's 32-bit checksum" (fixable in the image), but NOR holds "SD boot metadata" with
+    lengths and checksums. If NOR's copy is authoritative, a card-only patch would fail. He
+    booted a patched spare, so it is solvable; ask him which copy matters.
+  * Collaboration: in the comments @tlonic offered dumps from a 2016 CR-V on the CarPlay beta,
+    and evy0311 said a CR-V image with working CarPlay would be "super helpful". The owner has
+    that car.

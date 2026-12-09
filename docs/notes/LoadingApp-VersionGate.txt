@@ -280,8 +280,8 @@ RESIDUAL (small): loading_kflg / loading_kflg_update were not fully traced; they
 disc_write_image and disc_error_end. Their context indicates per-run state rather than a
 section census, but that is inference, not proof.
 
-REVISED BUILD RECOMMENDATION
-----------------------------
+BUILD RECOMMENDATION
+--------------------
 DROP ONLY SYS_INF AND LDA_INF. Those are the two catastrophic vectors (V850 sub-CPU serial
 download; the updater replacing itself), both single-occurrence keys whose zero-on-missing
 handling is verified above at 0x1a76c and 0x1a78c.

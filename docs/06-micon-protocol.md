@@ -7,6 +7,26 @@ constructor at `this+4` / `this+5`, which is how the mapping below was recovered
 python3 -I tools/micon/micon_msg_ids.py [name-substring]    # default "Camera"
 ```
 
+`tools/ghidra/CtorClass.java` does the same inside Ghidra for all 643 `MiconMsgLib` classes.
+
+## Conventions and groups
+
+The wire ID is `{group, subid}`. Across every group: `Request*` = `0x80 | n` (the head unit
+asks), `*Info` = `n` (the answer), `*Result` = `0x40 | n`. The sub-CPU's receive table is
+described in [05-subcpu-v850.md](05-subcpu-v850.md).
+
+| group | contents |
+|---|---|
+| `0x12` | vehicle info into the HU: `ShiftInfo`, `ILLInfo`, `CarTimeInfo` (`0x06`, poll `0x86`) |
+| `0x21` | audio mode / status / ANC / premium amp |
+| `0x22` | radio display data, `RadioTimeInfo` |
+| `0x27` | USB: status, key commands, artwork (`0x10`/`0x11`/`0x12`, polls `0x90`/`0x91`/`0x92`) |
+| `0x2f` | GA-Net slave network: slave/system info, status, key commands, generic data |
+| `0x51` | system/vehicle: car speed, inside temperature, system time (`0x0b`, change `0xcb`), B-CAN send (`0x07`) / receive |
+
+The cluster clock is **not** a MiconMsg to the iMID: the sub-CPU broadcasts it on B-CAN
+(`0x16F97D54`, [notes/CLOCK-to-iMID-path.txt](notes/CLOCK-to-iMID-path.txt)).
+
 ## Camera messages
 
 | Wire ID | Class |

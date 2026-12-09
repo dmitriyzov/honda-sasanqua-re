@@ -1,9 +1,9 @@
 B_CAN capture rig + crib method -- how to actually get a readable capture
 ========================================================================
-2026-11-25. Companion to BCAN-Capture-Attempts.txt (which records the two failed
-attempts). That note's fix list required buying hardware. This note adds a
-ZERO-COST fix that works with the existing FX2/Saleae-Logic-1 clone, plus the
-capture protocol and the decoder invocations to run afterwards.
+Current state as of 2026-12-09 (written 2026-11-25). Companion to BCAN-Capture-Attempts.txt
+(the two failed attempts). Rig options, the capture protocol and the decoder invocations.
+The capture this note planned was taken with FIX (d) on 2026-12-05; its results are in
+BCAN-RESULT-no-text-on-bcan.txt.
 
 WHY ATTEMPT 2 FAILED -- independently re-verified today from the raw CSV
 -----------------------------------------------------------------------
@@ -26,9 +26,8 @@ need a different threshold -- we need to move the signal down relative to it.
 
 FIX (a): 3:1 RESISTIVE DIVIDER -- two resistors, works with this analyzer
 -------------------------------------------------------------------------
-(Originally written up as "zero-cost". That was wrong: the resistors were never in
-hand, so this costs a parts order like everything else. Corrected. The chosen rig is
-FIX (d); this divider is the fallback if the dongle disappoints.)
+Costs a parts order (two resistors). The chosen rig is FIX (d); this divider is the
+fallback if the dongle disappoints.
                  10k
   CAN_L  o------[===]------+------o  analyzer channel (probe here)
                           |
@@ -59,13 +58,11 @@ FIX (d); this divider is the fallback if the dongle disappoints.)
   if the fixed pair is marginal: start at mid-rotation and adjust until the decoder
   reports a healthy longest-dominant-run (>= 3 bits) and a high CRC-valid count.
 
-FIX (b) -- NOT CHOSEN (superseded by FIX (d)): SN65HVD230 transceiver breakout (~$3)
------------------------------------------------------------------------------------
-Briefly the chosen rig, on the reasoning that the owner's existing capture path
-(analyzer -> CSV -> can_decode.py) already works on an Apple Silicon Mac, so a
-transceiver adds no software risk. Superseded once it emerged the owner has a
-Raspberry Pi: FIX (d) needs no wiring at all. Kept because this is still the right
-answer if the dongle disappoints, and because it IS the part the ESP32 bridge needs.
+FIX (b) -- fallback: SN65HVD230 transceiver breakout (~$3)
+----------------------------------------------------------
+Not needed with the Pi + dongle (FIX (d), no wiring at all). Still the right answer if
+the dongle disappoints: it keeps the existing analyzer -> CSV -> can_decode.py path on the
+Mac. It is also the part the ESP32 bridge needs.
 
   !! Use the SN65HVD230 specifically -- NOT MCP2551 or TJA1050. Those are 5 V-logic
      parts whose RXD swings to 5 V, which over-drives both an ESP32 GPIO (3.3 V) and
@@ -259,33 +256,11 @@ DECODING -- what to run, in order
      Full timestamped hex dump of that ID, for working out the field layout,
      sequence numbering and multi-frame assembly.
 
-WHAT THE FIRMWARE NOTES ALREADY PREDICT (use as decoding priors, not conclusions)
----------------------------------------------------------------------------------
-From CarPlay_Metadata_Findings.txt / CANMsgLib-Serializer-Callers.txt:
-  * CANMsgLib.dll has B_CAN meter-message classes CANMsg_BCAN_METER_NAVI_RMD
-    (serializer 0x412c58c4, builds an 11-byte buffer) and CANMsg_BCAN_MET_CUSTOM
-    (0x412c5d70, 12-byte buffer). 11 and 12 bytes exceed one 8-byte CAN frame, so
-    whatever uses them is already segmenting -- expect multi-frame assembly, which
-    is why the decoder's drop1/drop2 variants exist. Caveat: 11-12 bytes is far too
-    small for a title string, and "METER_NAVI_RMD"/"MET_CUSTOM" read like cluster
-    status/navigation-maneuver messages, so these may well NOT be the text carrier.
-    Treat them as the known B_CAN message shapes, not as the answer.
-  * HMIManager.exe has CANMsg_Forwarder code that turns incoming CAN data into
-    eight-byte records; Communication.exe has a generic CANGateway SendCANData.
-  * Scope caveat recorded 2026-11-11: the B_CAN iMID is the NEWER 2015-16 variant.
-    The iMID actually installed in this car is the older DUET one. So even a fully
-    decoded B_CAN text format does not by itself reach the installed screen -- it
-    would feed the ESP32 bridge, which still writes DUET.
-  * Static analysis never recovered a Player-to-B_CAN caller for track text. That
-    is why this question needs a live capture: static evidence is exhausted.
-
-WHAT THIS DOES AND DOES NOT DECIDE
-----------------------------------
-A crib hit answers the open question "is CD/USB Now-Playing text present on
-external B_CAN?" -- i.e. can a bridge read track info off the wire instead of us
-adding a metadata exporter. It does NOT remove the firmware patch: CarPlay emits
-no track text anywhere (established separately), so the patch that makes CarPlay
-report as CD/USB is still required to get CarPlay text into whatever path exists.
-A crib MISS, with a verified-healthy PHY and the HU visibly displaying the title,
-is also a real result: it means the text stays internal to the HU and the bridge
-cannot read it externally.
+RESULT AND REUSE
+----------------
+The question this rig was built for is answered: the HU puts no track text on external
+B_CAN; its whole B_CAN output is three messages, one of them the wall clock 0x16F97D54
+(BCAN-RESULT-no-text-on-bcan.txt, CLOCK-to-iMID-path.txt). The rig and the crib/differential
+method above are reusable for any other B_CAN question (body signals, button codes on
+12f95757). Now-playing text goes over GA-Net, which needs a different front end
+(honda-imid-duet-re reference/ga-net.md).
