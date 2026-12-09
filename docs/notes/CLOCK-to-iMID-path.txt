@@ -1,0 +1,100 @@
+CLOCK / TIME-OF-DAY PATH: HU -> sub-CPU -> iMID (non-DUET, GA-Net cluster)
+==========================================================================
+Date: 2026-12-09.  Question answered: how does the native (non-DUET) iMID that this
+HU was designed for get its clock/time from the head unit?
+
+Short answer: the HU main CPU owns the real-time clock, and PUSHES the car clock down
+to the V850 sub-CPU as a MiconMsg (group 0x12, subid 0x06 = "CarTimeInfo"), on a
+periodic timer. The sub-CPU is the GA-Net (IEBus) master, so it re-emits that time onto
+GA-Net to the iMID. Every leg up to the sub-CPU is MEASURED from firmware; the final
+GA-Net wire frame is behind the sub-CPU's CTBP dispatch wall (same wall as artwork) and
+is the only piece needing a bus capture or CTBP-table resolution.
+
+FULL CHAIN
+----------
+  RTC (WinCE)                           RTC.dll, timezones.dll on the main CPU
+    -> HMIManager.exe TimeManager        UIHMI_TimeManagerHONDA (+ SummerTime, SendTime timer)
+       builds broken-down time           {date, hour, min, sec, ...} via calendar getters
+    -> MiconMsg CarTimeInfo              group 0x12 / subid 0x06, over SCIF (SUBCPU_SCIF.dll)
+    -> V850 sub-CPU (SYS_INF_subcpu.bin) receives group 0x12, stores time
+    -> GA-Net (IEBus) TX                 CSIB ch2 engine FUN_000a5378 -> external uPD6708-class chip
+    -> iMID cluster                      displays the clock
+
+MEASURED FACTS (from firmware)
+------------------------------
+* The HU main CPU owns the clock. RTC.dll, timezones.dll, mmtimer.dll present on WinCE.
+  HMIManager.exe carries ~200 clock/time string refs and the dedicated time manager
+  source file:
+    D:\...\HMIManager\src\UIService\UIHMIService\HONDA\UIHMI_TimeManagerHONDA.cpp
+  Classes: UIHMI_TimeManagerHONDA, UIHMI_SendTime_Timer, UIHMI_SummerTimeInfo,
+  UIHMI_StoppedCarTimer, Screen/System/ClockDisplaySetting. => the HU, not the cluster,
+  is the time source; the HU formats it and sends it out on a timer.
+
+* MiconMsgLib.dll (the HU<->sub-CPU message library) defines the time messages. Their
+  wire groups/subids, extracted by resolving each ctor's vtable->COL->TypeDescriptor name
+  (tools/ghidra/CtorClass.java) and decompiling the ctors (sets obj+4=group, obj+5=subid):
+
+    CarTimeInfo            group 0x12  subid 0x06   <- THE CAR / CLUSTER CLOCK (push from HU)
+    RequestCarTime         group 0x12  subid 0x86   (0x06 | 0x80 = the poll/request variant)
+    RadioTimeInfo          group 0x22               (radio/RDS time, separate)
+    TimeInfo               group 0x51
+    SystemTimeInfo         group 0x51  subid 0x0b    (OS/system time, separate from car clock)
+    SystemTimeChangeInfo   group 0x51  subid 0xcb
+    RequestTime            group 0x51  subid 0x83
+    RequestSystemTime      group 0x51  subid 0x8b
+
+  So the "car time" that drives the cluster is its OWN group (0x12), distinct from the
+  radio clock (0x22) and the OS/system time (0x51). The 0x80 bit on a subid marks the
+  Request/poll twin of an Info message (same Request*/*Info pattern seen for artwork).
+  CarTimeInfo ctor @419c07b0 (crv-wince): sets +4=0x12, +5=0x06, +6=0, +8=0.
+  RequestCarTime ctor @419b07f8: sets +4=0x12, +5=0x86, +6=0.
+
+* Producer internals (crv-hmi, HMIManager TimeManagerHONDA vtable @0x735784, ~50 methods,
+  walked with tools/ghidra/VtWalk.java). FUN_0015f734 builds a time record by calling a
+  chain of calendar-object getters (Ordinal_735/671/622/644/669/690 = the broken-down
+  fields) into ~8 x uint32 slots (0x20 bytes) and posts it; FUN_0015f294 / FUN_0015f734
+  do x60 (0x3c) and x24 (0x18) time arithmetic (summer-time / normalization). => the HU
+  works in broken-down {y,mo,d,h,mi,s,dow} fields and packs them for the MiconMsg.
+
+* GA-Net is driven by the SUB-CPU, not AV.exe: the GA-Net/IEBus TX engine is FUN_000a5378
+  (V850, CSIB ch2) feeding an external uPD6708-class IEBus chip (see
+  USB-Artwork-to-iMID-MiconMsg.txt ROUND 5). So anything the HU wants on the iMID,
+  including the clock, must go HU -> MiconMsg -> sub-CPU -> GA-Net. CarTimeInfo is a
+  MiconMsg (HU<->sub-CPU only), so the sub-CPU is necessarily the relay.
+
+INFERRED (strong, not yet proven on wire)
+------------------------------------------
+* The sub-CPU re-emits CarTimeInfo onto GA-Net to the iMID. Basis: it is named CAR time
+  (vs system/radio), produced by the HMI's dedicated clock manager on a periodic SendTime
+  timer with summer-time handling, and sent to the sub-CPU which is the only GA-Net master.
+  The alternative (sub-CPU consumes group 0x12 purely internally) is unlikely given the HU
+  already shows its own clock on its own screen - it would have no reason to also ship
+  "car time" to the sub-CPU except to broadcast it to other display modules (the cluster).
+
+OPEN (needs CTBP-table resolution OR a GA-Net capture)
+------------------------------------------------------
+* The exact GA-Net/IEBus clock frame (destination slave addr, opcode, payload byte order
+  and encoding BCD vs binary). The V850 MiconMsg group dispatch and the GA-Net frame
+  builders are reached through the CTBP (call-table) dispatch - the same RTOS wall that
+  stopped the artwork trace. Static single-caller thunks sever "who calls" there. Two ways
+  to close it: (a) enumerate/solve the CTBP table (tools/ghidra FindCTBP/CalltSolve/
+  TraceDispatchTable) and walk the group-0x12 entry to the TX; (b) sniff GA-Net while the
+  HU clock ticks - the clock is tiny and periodic, so it is the EASIEST GA-Net frame to
+  capture and would reveal the exact iMID frame format (de-risks text + artwork too).
+  NOTE: the exact CarTimeInfo *payload* layout (which byte = hour/min/...) was likewise not
+  byte-nailed; it is packed from the ~8-field broken-down struct above.
+
+WHY THIS MATTERS FOR THE MASQUERADE
+-----------------------------------
+The clock proves the HU already drives STRUCTURED, non-audio data to the iMID through the
+sub-CPU over GA-Net, on a Request/Info MiconMsg pattern identical to the one we want to use
+for now-playing. It is the simplest known specimen of that channel. A GA-Net capture timed
+to the ticking clock is the highest-information, lowest-effort way to learn the on-wire iMID
+frame format that both E2 (text) and artwork ultimately need.
+
+TOOLING ADDED THIS SESSION (tools/ghidra, copies in firmware/GhidraScripts)
+  CtorClass.java  - map every MiconMsg ctor's group/subid to its class name (vtable->COL->TD)
+  VtWalk.java     - find a class's vtable by memory-scan (refs not materialized) + decompile methods
+  MsgGroup.java / MemProbe.java / SymGroup.java - RTTI-chain probes used to crack the above
+  DecompAtList.java - decompile a list of addresses
+Projects: crv-wince (MiconMsgLib etc.), crv-bcan (V850 SYS_INF_subcpu.bin), crv-hmi (NEW: HMIManager.exe).
