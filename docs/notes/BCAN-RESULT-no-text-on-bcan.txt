@@ -48,7 +48,17 @@ THE HEAD UNIT'S ENTIRE B_CAN REPERTOIRE (node 0x54) -- three messages
 ---------------------------------------------------------------------
   12f95954  DLC 8  3.26/s  payload ALWAYS f0 00 00 00 00 00 00 00 (713 frames, 1 distinct)
   1610ff54  DLC 0  0.98/s  empty -- heartbeat
-  16f97d54  DLC 8  0.98/s  binary, differs every frame -- DECODED (2026-12-07):
+  16f97d54  DLC 8  0.98/s  ** CORRECTED 2026-12-09: THIS IS THE HU WALL CLOCK. ** Layout
+            from the V850 firmware (task 0x04 FUN_000eb114/FUN_000eb296): d1-d2 = days since
+            2000-01-01, then year/month/day/hour/min/sec/dow bit-packed. All 215 frames here
+            decode to 2013-01-01 01:00:23 -> 01:03:57 with exact minute rollovers = the
+            firmware's UNSET boot default (01:00:00) + uptime. The "+0x80 per second
+            counter" below IS the seconds field (and the minute bits sit in byte 6, so the
+            "16-bit counter" view hid the rollovers). See CLOCK-to-iMID-path.txt and
+            tools/can/hu_time_16f97d54.py. The 2026-12-07 reading below is WRONG; kept for
+            the record. (The WinCE-side CANMsg_MSCAN_TIME_INFO naming argument may still be
+            right about the MAIN CPU reading a time message - but the sub-CPU emits one.)
+            (superseded) DECODED (2026-12-07):
             a FREE-RUNNING COUNTER, not a wall clock. Across the whole 214 s capture
             bytes 0-5 are CONSTANT (A2 25 1A 1A 21 08); only bytes 6-7 change, a 16-bit
             value incrementing by exactly 0x80 (128) every second. No H:M:S/date field

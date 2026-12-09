@@ -1,0 +1,240 @@
+V850 SUB-CPU RTOS DISPATCH MAP (SYS_INF_subcpu.bin, Ghidra project crv-bcan)
+============================================================================
+Date: 2026-12-09. Static analysis only. VA = file offset + 0x14d00.
+This note RETIRES the "RTOS mailbox wall" of USB-Artwork ROUND 7 / which-wire ROUND 2:
+the whole task/message system is statically recoverable. Everything below is MEASURED
+from the image unless marked INFERRED.
+
+0. STARTUP / REGISTERS  (__start @0x2aff0)
+   di ; mov 0,tp ; mov 0x3ff810c,gp ; add tp,gp ; mov 0x3ffec70,sp ; mov 0x3ff0000,ep ;
+   mov 0x2ae10,r6 ; ldsr r6,CTBP ; zero RAM ; jarl 0xccd20 (RTOS start)
+   => gp = 0x03FF810C, tp = 0, sp = 0x03FFEC70, ep = 0x03FF0000, CTBP = 0x2AE10.
+   callt = CA850 prologue/epilogue glue only (which-wire ROUND 3) - ignore it.
+   APPLIED to crv-bcan: iRAM block 0x03FF0000+0x10000, gp/tp register context over the
+   image, re-analysed. "unaff_gp + N" is now DAT_ram_03ffXXXX with native xrefs (5296 RAM
+   globals referenced). ScanStoreDisp/GlobalWriters are no longer needed on this image.
+   gp-relative -> absolute: addr = 0x03FF810C + disp  (e.g. gp-0x269 = 0x03FF7EA3).
+
+1. MESSAGE = 16 bytes, posted with post(&msg) = thunk @0xcced4 -> FUN_000cd1be -> enqueue
+   FUN_000cced8 (169 direct callers - NOT a wall).
+     [0] dest task id   [1] src task id   [2] code   [3] sub
+     [4..7] ptr (data buffer, or a CALLBACK code address, e.g. tp+0xeb294)
+     [8..9] len         [0xc..0xf] extra (often a 0x18-byte descriptor ptr)
+   Priority class per dest: byte table @0x22390 (values 1/2/3) -> 3 ring queues
+   (30 / 90 / 50 slots at gp-0x8a0 / gp-0xe40 / gp-0x1160).
+
+2. DISPATCH
+   dest -> handler: 73 x u32 @0x223dc (0xcd1c8 = null handler). Central dispatcher
+   FUN_000cd666 switches on dest via jump table @0x22500 (caseD_N). Ghidra had defined
+   almost none of these targets. NOW DEFINED + NAMED in crv-bcan: task_hNN (55 handlers),
+   caseD_N_task_iNN (dispatcher cases).
+   Each task handler is a state machine:  state=get(); event=get(); table[state*K+event]()
+   with an unrecovered jump table. 24 such tables found + 415 action routines DEFINED and
+   NAMED task_hNN_aSS (SS = first table slot). Caveat: h0b @0x171c8 and h3e @0x2029c have
+   no terminator, the walk hit the 256-entry cap, so a few routines past their true end may
+   carry the wrong task prefix (code itself is real).
+     task  handler    table     K(events)  table entries
+     0d    0x2b0ac    0x157b0   4          68
+     0e    0x355bc    0x170cc   2          39
+     0b    0x38cec    0x171c8   13         256 (capped)
+     10    0x4acd8    0x17d34   4          40
+     0c    0x5b324    0x1809c   2          66
+     0a    0x5df60    0x18ab4   3          39
+     18    0x700b4    0x19898   2          63
+     2b    0x8edc4    0x1b1fc   1          26
+     2d    0x91cb0    0x1c448   3          21
+     35    0xa45c4    0x1fc48   4          88
+     1a    0xa578c    0x1fcb8   4          60
+     41    0xa69ec    0x1fd38   4          28
+     44    0xb19dc    0x1fe7c   3          30
+     3e    0xb648c    0x2029c   2          256 (capped)
+     3c    0xba89c    0x20ba4   8          112
+     40    0xbf388    0x20e04   6          72
+     32    0xc7f84    0x21148   9          101
+     46    0xe27b0    0x2907c   6          90
+     04    0xea8bc    0x29700   1          8
+     36    0xeef3c    0x29be4   5          40
+     12    0x102278   0x29f88   3          110
+     06    0x38468    0x17164   1          1
+   (table entries = slots walked until a non-code word; states ~ entries/K.)
+
+3. TASK ROLES IDENTIFIED SO FAR
+     0x04  CLOCK owner: 2 slots @gp-0x260, init 2013-01-01 01:00 (FUN_000eaee6), packs and
+           sends the B-CAN time frame 16F97D54 (FUN_000eb114/eb296). MEASURED+capture.
+     0x0e  B-CAN SERVICE: routing table sends 51/07 (BCANSendData), 51/86
+           RequestBCANReceiveDataInfo, 61/21 BCANCheckStartInfo, 61/24
+           NotifyBCANReceiveSettingsInfo here; task 0x04 posts its CAN record here (code 4).
+     0x0a  MiconMsg RX router (strong INFERRED: its code FUN_0005ecc6 reads the routing table
+           @0x18880, and its state table @0x18ab4 sits directly after it).
+     0x35  GA-Net TX (MEASURED chain: action FUN_000a4e40 -> FUN_000a4c36 -> FUN_000a4b72 ->
+           submitter FUN_000a4f66 -> CSIB ch2 engine FUN_000a5378).
+     0x40  GA-Net router: posts code 3 to dest 0x1a OR 0x35 by a config flag (FUN_000cca84);
+           short command frames + ROM-templated 7-byte status record (template @0x20f24).
+     0x3f  GA-Net block producer: 64-byte (@gp+0x6295) / 13-byte (@gp+0x6288) blocks to 0x35
+           - text-field sized (INFERRED now-playing sender).
+     0x1a / 0x41  link tasks adjacent to CSIB ch2 / ch1 engines (INFERRED).
+     0x2d  task inside the CAN driver module 0x90000-0x91fff (INFERRED CAN driver task).
+   Posters to 0x35 (code 3): src 0x40 x4, 0x3f x2, 0x1b x1, self x1 (tools PosterMap).
+   GA-Net descriptor (0x18 B): [0] type 1/2/4/5, [2] tag (0x2e/0x2f/0x38/0xc8),
+   [3] 0xc8, [4] hdr/data ptr, [8] data ptr, [0x10] len1, [0x12] len2.
+
+4. MiconMsg ROUTING TABLE @0x18880 (sub-CPU side; HU -> sub-CPU direction)
+   Entry = {group, subid, code, dest task}. Convention seen across the whole set:
+   Request* = 0x80|n (HU asks), *Info = n (reply), Result = 0x40|n. Classes from
+   MiconMsgLib ctors (tools CtorClass) where the subid was recoverable:
+  addr     grp sub  code dest  MiconMsgLib class (if subid known)
+  018880   11  01   09   07   
+  018884   11  02   0f   07   
+  018888   11  91   13   07   RequestCmdElectricalTouchKeyCtrl
+  01888c   11  11   12   07   CmdElectricalTouchKeyCtrlInfo
+  018890   11  15   14   07   FaceSWLightInfo
+  018894   11  92   05   45   RequestGestureAdjustStatus
+  018898   11  13   06   45   GestureAdjustStatusWriteInfo
+  01889c   11  14   15   07   SterRemoconVolKey_CtrlInfo
+  0188a0   12  83   0c   3e   RequestILLInfo
+  0188a4   13  00   07   2a   
+  0188a8   13  81   06   2a   RequestSoundInterruptStatus
+  0188ac   13  02   03   2b   
+  0188b0   13  03   02   2b   
+  0188b4   13  84   19   03   RequestHFTSoundInterruptStatus
+  0188b8   21  80   2c   02   RequestAudioMode
+  0188bc   21  81   0f   03   RequestAudioStatus
+  0188c0   21  82   11   02   RequestAudioFuncStatus
+  0188c4   22  80   0f   16   RequestRadioDisplayData
+  0188c8   22  82   10   16   RequestRadioCharData
+  0188cc   22  84   11   16   RequestRadioPMemoryChange
+  0188d0   22  91   12   05   RequestRadioTunerReceive
+  0188d4   22  09   2e   16   
+  0188d8   23  01   2e   18   
+  0188dc   23  02   2d   18   
+  0188e0   24  80   05   15   RequestDiskStatusEXTVoice
+  0188e4   24  83   05   15   RequestCDRecordingStatus
+  0188e8   2a  80   33   18   RequestExtCDStatusChar
+  0188ec   53  80   04   11   RequestCameraConnect
+  0188f0   53  81   06   11   RequestCameraPowerViewMode
+  0188f4   53  c1   07   11   CameraPowerViewModeCtrlInfo
+  0188f8   53  c0   05   11   
+  0188fc   53  83   12   11   RequestCameraMVCStatusInfo
+  018900   53  c5   13   11   RequestLWCAimingStart
+  018904   53  c6   14   11   RequestLWCMarkerStart
+  018908   53  c7   15   11   
+  01890c   53  c8   16   11   
+  018910   53  89   17   11   
+  018914   53  8a   18   11   RequestCCViewAdjust
+  018918   53  ca   19   11   RequestWriteCCViewAdjust
+  01891c   53  0b   1b   11   LWCCustomInfo
+  018920   55  80   09   33   RequestPanelCtrlInfo
+  018924   67  00   08   05   
+  018928   69  00   09   05   
+  01892c   69  01   0a   05   
+  018930   69  82   0b   05   RequestAgingStatus
+  018934   51  80   03   29   RequestInsideTemperature
+  018938   51  01   0e   03   
+  01893c   51  01   01   48   
+  018940   51  82   0e   3c   
+  018944   51  03   04   04   
+  018948   51  8b   02   04   RequestSystemTime
+  01894c   51  cb   03   04   SystemTimeChangeInfo
+  018950   51  0c   24   0b   BTConnectDeviceInfoBTAudioLinked
+  018954   71  ca   0e   05   RequestBootBackUpClear
+  018958   71  8b   02   0d   RequestBootAntiTheftStatus
+  01895c   71  0c   05   0d   BootATCodeInfo
+  018960   71  0d   03   0d   BootATSerialCodeWriteInfo
+  018964   71  8e   04   0d   RequestBootATSerialCode
+  018968   71  8f   34   18   RequestBootSystem
+  01896c   71  90   14   02   
+  018970   71  91   13   02   RequestBootStatus
+  018974   71  12   4a   18   RequestBootDiagInfo
+  018978   71  13   16   3a   BootEmergencyModeStatusInfo
+  01897c   71  14   10   05   BootEvacuateHMIBackupInfo
+  018980   71  95   11   05   RequestBootReturnHMIBackup
+  018984   60  01   0d   0d   
+  018988   60  82   0e   0d   RequestCheckAntitheftStatus
+  01898c   60  c1   0c   05   
+  018990   60  c2   0d   05   
+  018994   60  04   07   05   
+  018998   60  86   25   09   RequestCheckAudioCtrlLevel
+  01899c   60  08   0e   2e   
+  0189a0   60  ca   08   36   CheckLWLoopBackTestStartInfo
+  0189a4   60  cb   10   0d   CheckIndicatorCtrl
+  0189a8   60  cc   03   48   CheckCompassCircuitStartInfo
+  0189ac   57  80   36   18   RequestHFTStatus
+  0189b0   57  81   36   18   RequestHFTDeviceCtrlPaired
+  0189b4   57  82   36   18   RequestHFTCallingHistoryEntryDate
+  0189b8   57  83   36   18   RequestHFTSettingSpeedDialPhoneNo
+  0189bc   57  84   36   18   RequestHFTMenuCtrlManagement
+  0189c0   57  10   37   18   CmdDeviceCtrlDeletePairing
+  0189c4   57  11   37   18   CmdCallRedial
+  0189c8   57  12   37   18   CmdSpeedDialChange
+  0189cc   57  13   37   18   CmdSettingClear
+  0189d0   57  14   37   18   CmdDiagSoftwareUpdate
+  0189d4   57  15   37   18   CmdCallingDTMF
+  0189d8   57  85   36   18   RequestHFTDiagName
+  0189dc   57  00   13   0b   
+  0189e0   57  02   14   0b   
+  0189e4   59  81   02   13   
+  0189e8   59  82   03   13   
+  0189ec   59  0c   04   13   
+  0189f0   59  05   05   13   
+  0189f4   59  0d   06   13   
+  0189f8   59  8e   07   13   
+  0189fc   59  c9   08   13   
+  018a00   59  11   01   12   
+  018a04   59  15   02   12   
+  018a08   59  16   03   12   
+  018a0c   59  d7   04   12   
+  018a10   59  da   04   12   
+  018a14   59  d8   05   12   
+  018a18   59  59   06   12   
+  018a1c   5a  81   04   48   RequestCompassUnitInfo
+  018a20   5a  02   05   48   
+  018a24   51  07   04   0e   
+  018a28   51  86   05   0e   RequestBCANReceiveDataInfo
+  018a2c   61  86   0a   0d   RequestVINCode
+  018a30   61  21   07   0e   BCANCheckStartInfo
+  018a34   61  a3   08   0e   
+  018a38   61  24   14   0e   NotifyBCANReceiveSettingsInfo
+  018a3c   61  e6   1a   0e   RequestDtcReadInfo
+  018a40   61  07   0c   0d   
+  018a44   61  32   25   05   RequestSysComDebugDisplay
+  018a48   61  33   26   05   RequestSysComDebugDisplayCtrl
+  018a4c   61  a7   5a   18   RequestSysComHardwareErrorInfo
+  018a50   68  80   05   0f   LETDiagReplyStop
+  018a54   68  81   06   0f   LETDiagReplyStart
+  018a58   68  05   08   0f   
+  018a5c   68  03   07   0f   
+  018a60   68  07   22   11   
+  018a64   68  08   09   0f   
+  018a68   68  09   0a   0f   
+  018a6c   56  80   06   10   
+  018a70   56  81   05   10   
+  018a74   61  90   12   02   RequestModelInfo
+  018a78   39  80   0e   46   RequestHDMIConnect
+  018a7c   39  81   0f   46   
+  018a80   31  09   07   45   
+  018a84   31  0a   08   45   
+  018a88   31  8d   09   45   RequestDisplayCalibration
+  018a8c   31  2a   4b   18   MenuBGColorInfo
+  018a90   6b  80   2c   05   RequestSpeakerConnectInfo
+  018a94   6b  c1   2d   05   SpeakerCheck
+  018a98   6b  81   2e   05   RequestSpeakerCheckStatus
+  018a9c   6b  c2   2f   05   ANCCtrlInfo
+  018aa0   6b  82   30   05   RequestANCMode
+  018aa4   3a  01   4c   18   
+  018aa8   3a  80   4d   18   RequestDGBoxCameraDispStatus
+  018aac   3a  c2   58   18   SubDispQualityParamChangeInfo
+  018ab0   3a  82   59   18   SubDispRequestQualityParamInfo
+   (0x18ab4.. immediately after it is task 0x0a's OWN state x event table - the routing table
+    and task 0x0a's state machine are adjacent, and 0x0a's code FUN_0005ecc6 reads 0x18880.)
+
+5. OPEN / NEXT
+   * PosterMap: 48 sites take dest from a stack-spilled parameter (dest=LD(0x10)) - resolve
+     wrapper callers (decompiler call-arg constants) to complete the who-posts-to-whom graph.
+   * Decompile task 0x3f's producers (0x10425c / 0x105198) for the text/image buffers that
+     reach GA-Net: this is now the static route to the artwork frame-content question.
+   * Confirm 0x0a as the RX router and 0x0e->CAN-driver hop by reading the actions.
+   * Re-run PosterMap after the gp fix (globals now named) for cleaner output.
+
+TOOLS (tools/ghidra): FindAnyToken, ScanWords, ThunkInfo, CallSiteCtx, PosterMap,
+DumpFnTable, DefineTableFuncs, StateTables, SetGpTp, RefsTo, DisasmFresh, CallersDecomp (fixed:
+now follows thunks of the target - the bug behind the fake wall).

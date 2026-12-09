@@ -386,3 +386,22 @@ CONSEQUENCE FOR THE PATCH (Phase 2 artwork): we do NOT need to find the stock ar
   expects, and that is exactly what the wall hides -> a capture (artwork burst after a
   track change) is the efficient way to get it. This is the one genuine "need the car"
   item left for artwork, and it is now narrow and well-defined (not "the whole path").
+
+================================================================================
+ROUND 8 (2026-12-09): THE "RTOS WALL" WAS A TOOLING ARTIFACT - posters are static
+================================================================================
+ROUND 7's wall does not exist. The post API is reached through the thunk @0xcced4
+(thunk_FUN_ram_000cd1be), which has 169 DIRECT static callers. CallersDecomp.java only
+expanded thunks in the wrong direction, so it reported "one caller". (Fixed 2026-12-09.)
+Full RTOS model (message layout, dest->handler table, central dispatcher, per-task
+state x event tables, MiconMsg routing table) is in SubCPU-RTOS-Dispatch-Map.txt.
+Posts to the GA-Net TX task (dest 0x35), all code 0x3 "send frame", come from only:
+  src 0x40 (GA-Net router; FUN_000c06f4/c0a98/c0c20/c0d30): short status/command frames
+            and a ROM-templated 7-byte status record; routes to dest 0x1a OR 0x35 by a
+            config flag (FUN_000cca84) - candidate for the DUET-vs-GA-Net split (INFERRED)
+  src 0x3f (FUN_0010425c / FUN_00105198): 64-byte and 13-byte blocks (@gp+0x6295,
+            @gp+0x6288) - text-field-sized; prime candidate for the now-playing sender
+  src 0x1b (FUN_0009ff9e): caller-supplied block (descriptor tag 0x2e)
+NEXT for artwork/text: resolve the 48 wrapper sites whose dest is a stack-spilled param
+(PosterMap shows dest=LD(0x10)), and decompile task 0x3f's producers to see what text/
+image buffers they ship. The artwork frame-content question is now a static question again.
