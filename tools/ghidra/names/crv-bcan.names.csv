@@ -1,0 +1,59 @@
+# kind,address,name,type_or_signature,comment   (sig rows: signature may contain commas; keep a trailing comma)
+# kind: fn   = name the function CONTAINING address (created at address if none)
+#       sig  = apply C signature to the function containing address (name column ignored)
+#       data = label + typed data at address (type uses types/v850_subcpu.h + builtins)
+#       lbl  = plain label
+# Addresses inside a function are fine for fn/sig (robust to CA850 stub/body merging).
+# Signatures: use Ghidra type names (ushort, uint, byte...), not "unsigned short".
+# Evidence for every entry: docs/notes/SubCPU-RTOS-Dispatch-Map.txt, CLOCK-to-iMID-path.txt
+lbl,0x0002aff0,__start,,CA850 startup: tp=0 gp=0x03FF810C sp=0x03FFEC70 ep=0x03FF0000 CTBP=0x2AE10
+fn,0x000ccd20,rtos_start,,called last by __start
+fn,0x000cced8,rtos_post,,enqueue a 16-byte RtosMsg into one of 3 priority rings (class from rtos_dest_prio)
+sig,0x000cced8,,void rtos_post(RtosMsg *msg),
+fn,0x0008771e,rtos_critical,,(1) enter / (0) leave critical section around enqueue
+fn,0x000cd666,rtos_dispatch,,switch(dest) via jump table 0x22500 -> per-task handler
+fn,0x000d284e,rtos_post_fields,,builds RtosMsg from (dest src code sub ptr len extra) and posts
+fn,0x0005ecc6,micon_route_lookup,,reads micon_route_table (task 0x0a = MiconMsg RX router)
+fn,0x000a4b72,ganet_tx_step,,GA-Net TX task body step (type 5 special-cased)
+fn,0x000a4f66,ganet_submit,,type 1-5 up to 3 buffer segments -> CSIB ch2 engine
+fn,0x000a5378,csib2_engine,,byte pump CSIB ch2: op9 data / op0x10 cmd / op0xb ACK (GA-Net chip)
+fn,0x000a6664,csib1_engine,,byte pump CSIB ch1
+fn,0x0008c346,uarta_driver,,UARTA0 (case 6) / UARTA1 (case 7)
+fn,0x00088ca6,gpio_set_pin,,port bit set/clear by pin index
+fn,0x000cca84,ganet_route_cfg_get,,config flag: 0 -> route via dest 0x1a, else dest 0x35
+fn,0x000c06f4,ganet40_send_buf,,task 0x40 -> GA-Net: caller buffer
+fn,0x000c0a98,ganet40_send_status7,,task 0x40 -> GA-Net: 7-byte status record + 12-bit value
+fn,0x000c0c20,ganet40_send_flag2,,task 0x40 -> GA-Net: 2-byte {05, flag<<6}
+fn,0x000c0d30,ganet40_send_cmd,,task 0x40 -> GA-Net: 2-3 byte command frames (switch 2..8)
+fn,0x000c127a,ganet_status7_init,,copy ROM template 0x20f24 -> ganet_status7
+fn,0x000c1396,ganet_status7_setflags,,bit-fields in ganet_status7 bytes 1 and 3
+fn,0x0010425c,ganet3f_send_block,,task 0x3f -> GA-Net: 64-byte / 13-byte blocks (text-sized)
+fn,0x00105198,ganet3f_send_block64,,task 0x3f -> GA-Net: 64-byte block
+fn,0x0009ff9e,ganet1b_send,,task 0x1b -> GA-Net
+fn,0x000eaee6,clock_init_default,,both clock slots := 2013-01-01 01:00
+fn,0x000eae66,clock_get,,copy clock slot -> ClockTime (+second, +dow)
+sig,0x000eae66,,void clock_get(ushort slot, ClockTime *out),
+fn,0x000eb0a0,clock_days_in_month,,(year, month) -> 28..31
+fn,0x000eb114,clock_send_bcan,,pack days-since-2000 + Y/M/D h:m:s/dow; post to B-CAN service task 0x0e
+fn,0x000eb296,clock_build_bcan_record,,callback: 20-byte BCANSendData 51 07 ... CAN ID 16 f9 7d 54
+fn,0x000eb560,clock_tick,,periodic: drift correction + resend triggers
+data,0x00022390,rtos_dest_prio,byte[73],priority class 1/2/3 per dest task
+data,0x000223dc,rtos_task_handlers,pointer[73],dest -> handler entry (0xcd1c8 = null handler)
+data,0x00022500,rtos_dispatch_cases,pointer[73],rtos_dispatch jump table
+data,0x00018880,micon_route_table,MiconRoute[141],HU->sub-CPU MiconMsg {group subid code task}
+data,0x00020f24,ganet_status7_template,byte[7],ROM default for ganet_status7
+data,0x03ff7ea1,clock_bcan_status,byte,CAN 16F97D54 d0 (0xA2 observed)
+data,0x03ff7ea2,clock_bcan_nibble,byte,CAN 16F97D54 d7 low nibble
+data,0x03ff7ea3,clock_bcan_packed,byte[7],CAN 16F97D54 d1..d7 bit-packed time
+data,0x03ff7eac,clock_slots,ClockSlot[2],task 0x04 clocks
+data,0x03ff6fac,rtos_q3,RtosMsg[50],priority-3 ring
+data,0x03ff72cc,rtos_q2,RtosMsg[90],priority-2 ring
+data,0x03ff786c,rtos_q1,RtosMsg[30],priority-1 ring
+data,0x03ffe030,ganet40_desc_to1a,GanetDesc,task 0x40 descriptor for dest 0x1a route
+data,0x03ffe048,ganet40_desc_to35,GanetDesc,task 0x40 descriptor for dest 0x35 route
+data,0x03ffdffe,ganet40_hdr3,byte[3],3-byte header (dest 0x1a route)
+data,0x03ff5675,ganet40_payload,byte[7],payload buffer for task 0x40 frames
+data,0x03ff568c,ganet_status7,byte[7],status record (template 0x20f24)
+data,0x03ff904c,ganet3f_desc,GanetDesc,task 0x3f descriptor
+data,0x03ffe394,ganet3f_block13,byte[13],task 0x3f 13-byte block
+data,0x03ffe3a1,ganet3f_block64,byte[65],task 0x3f 64-byte block (+1 cleared)
