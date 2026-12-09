@@ -68,9 +68,10 @@ Builders `0x05de78` / `0x05ddf4` are generic serializers.
 
 `serial_hal` @`0x8c344` dispatches on channel through the table at `0x1b154`:
 ch1 / ch2 / ch3 = clocked serial (CSIB) at `0xFFFFFD90` / `FDA0` / `FDB0`, ch6–9 = UARTA0–3.
-ch3 carries the display link to the iMID (GA-Net controller, inferred); ch2 the radio-tuner
-link; UARTA1 (the DUET-format port) is never used by this build. Details in the which-wire
-note.
+ch2 and ch3 are the two device links of task 0x35's module (ch2 the radio-tuner link);
+UARTA1 (the DUET-format port) is never used by this build. **GA-Net is not on serial_hal**:
+the display link (task 0x1d) drives the V850's on-chip IEBus controller at `0xFFFFF360`.
+Frame layout and register use in the which-wire note.
 
 ## GPIO
 

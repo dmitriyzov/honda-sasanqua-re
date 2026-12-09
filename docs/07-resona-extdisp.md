@@ -27,11 +27,14 @@ appear on the iMID the way the iPod source does — by having the head unit outp
 
 The WinCE side is **bus-agnostic**: every source stops at `RN_GADISP` (part `0x36`) on the
 **sub-CPU**, which alone drives the wire to the iMID. On the sub-CPU, GADISP (task `0x0b`)
-hands display frames to the display transport (task `0x1d`), which builds frames with
-IEBus-style 12-bit addressing and sends them through the clocked-serial block at
-`0xFFFFFDB0` — the GA-Net controller interface (inferred). B-CAN was measured to carry no
-track text ([notes/BCAN-RESULT-no-text-on-bcan.txt](notes/BCAN-RESULT-no-text-on-bcan.txt)).
-No GA-Net traffic has been captured on this car yet; that capture gives the frame format.
+hands display requests to the GA-Net link task (`0x1d`), which sends them through the V850's
+**on-chip IEBus controller** (`0xFFFFF360`): master `0x100`, slave `0x100+n` or broadcast
+`0x1FF`, a Honda header (class, page, logical device, flags, opcode) and an 8-bit checksum.
+Track text goes as class-`0x60` messages, 16 bytes of a field per message, page = source
+(`0x22` iPod). B-CAN was measured to carry no track text
+([notes/BCAN-RESULT-no-text-on-bcan.txt](notes/BCAN-RESULT-no-text-on-bcan.txt)).
+No GA-Net traffic has been captured on this car yet; the capture fills in field numbers,
+text encoding and the iMID's address.
 See [notes/SubCPU-DisplayTask-0x1d-which-wire.txt](notes/SubCPU-DisplayTask-0x1d-which-wire.txt).
 
 The main CPU also has a separate GA-Net slave-network interface (`MiconMsg_GaNet*`, group

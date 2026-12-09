@@ -38,10 +38,10 @@ FINDING 2 (INFERRED, strong) - track text uses a DIFFERENT path (Resona/GADISP)
 FINDING 3 - WinCE is BUS-AGNOSTIC; the sub-CPU picks the wire
   The WinCE main CPU never drives the iMID wire; it stops at GADISP on the sub-CPU, so
   main-CPU firmware alone cannot name the wire. The sub-CPU does: GADISP (task 0x0b) ->
-  task 0x1d -> disp_frame_build (IEBus-style 12-bit addressing) -> CSIB @0xFFFFFDB0
+  task 0x1d -> disp_frame_build -> the V850's on-chip IEBus controller @0xFFFFF360
   (SubCPU-DisplayTask-0x1d-which-wire.txt). B-CAN is measured empty of track text. So the
-  text wire is GA-Net: firmware path MEASURED to the CSIB block, CSIB = IEBus controller
-  INFERRED, and no GA-Net byte has been captured on this car yet. The only B-CAN metadata
+  text wire is GA-Net: firmware path MEASURED to the IEBus controller, and no GA-Net byte
+  has been captured on this car yet. The only B-CAN metadata
   serializers build 11-12 byte cluster-meter-sized buffers.
 
 FINDING 4 (VERIFIED) - CarPlay is a text dead-end regardless of the wire

@@ -61,19 +61,19 @@ data,0x03ffe3a1,tuner_rx_block64,byte[65],task 0x3f 64-byte block (+1 cleared)
 data,0x0001b154,serial_hal_table,pointer[22],serial_hal channel -> handler
 lbl,0x0008cb88,serial_hal_ch1_csib_fd90,,handler for channel 1 (jump target inside serial_hal)
 lbl,0x0008cd8c,serial_hal_ch2_csib_fda0,,channel 2 handler: tuner/module link (task 0x35)
-lbl,0x0008cfd8,serial_hal_ch3_csib_fdb0,,channel 3 handler: display link (task 0x1d); GA-Net/IEBus controller INFERRED
+lbl,0x0008cfd8,serial_hal_ch3_csib_fdb0,,channel 3 handler: CSIB @FDB0 = second device link of task 0x35's module (addr|R/W transactions); NOT GA-Net
 fn,0x00038cec,task0b_gadisp,,GADISP: iMID display state machine (RN_ExtDisp text lands here); posts frames to task 0x1d
 fn,0x00039678,gadisp_post,,post(dest code sub len ptr) as src 0x0b
 fn,0x00039710,gadisp_post_cb,,post with completion callback as src 0x0b
-fn,0x000afef4,task1d_display_link,,display transport task: frames from GADISP/0x18/0x0f -> CSIB @FDB0
-fn,0x000a927c,disp_link_process,,walks 38-byte TX slots @0x03ffd240; builds+sends frames
-fn,0x000a7f60,disp_frame_build,,frame header: own addr 0x100, dest 0x1ff (broadcast) or 0x100+n, len, cksum seed 0x8f (IEBus-style 12-bit addressing)
-fn,0x000a874c,disp_txq_pop,,shift 38-byte TX queue
-fn,0x000a74d8,disp_csib_xfer_a,,serial_hal(3,...) user
-fn,0x000a75bc,disp_csib_xfer_b,,serial_hal(3,...) user
-fn,0x000a773c,disp_csib_xfer_c,,serial_hal(3,...) user
-fn,0x000a7910,disp_csib_xfer_d,,serial_hal(3,...) user
-data,0x03ffd240,disp_txq,byte[950],25 x 38-byte display TX slots
+fn,0x000afef4,task1d_display_link,,GA-Net link task: messages from GADISP 0x0b / 0x18 / 0x0f -> on-chip IEBus controller @0xFFFFF360
+fn,0x000a927c,disp_link_process,,GA-Net link main loop: walks the 38-byte message slots @0x03ffd240, schedules TX
+fn,0x000a7f60,disp_frame_build,,GA-Net TX: master 0x100 -> slave 0x100+n or broadcast 0x1ff; copies payload, appends checksum (seed 0x8f unicast / 0x0f broadcast)
+fn,0x000a874c,disp_txq_pop,,remove one 38-byte message slot
+fn,0x000a74d8,csib_fdb0_xfer_a,,CSIB FDB0 device-link transaction step (read); task 0x35 module, not display
+fn,0x000a75bc,csib_fdb0_xfer_b,,CSIB FDB0 transaction: write, addr|R, read
+fn,0x000a773c,csib_fdb0_xfer_c,,CSIB FDB0 transaction: write, addr, write, addr|R, read
+fn,0x000a7910,csib_fdb0_xfer_d,,CSIB FDB0 transaction: write only
+data,0x03ffd240,disp_txq,byte[950],25 x 38-byte GA-Net message slots {status 0x8f/0x0f rx / 0x9f, partner addr, len, data}; filled by the IEBus receive ISR
 fn,0x00103cfc,task3f_tuner,,radio tuner controller: A5A5 command/reply session, states '8'..'R'
 fn,0x00104b64,tuner_send_cmd,,build A5 A5 seq dir + ROM template (len-5 bytes) + byte-sum checksum
 fn,0x00104460,tuner_rx_complete,,unpack reply: block64[0]=len -> 40-byte reply @0x03fe7b6f
@@ -88,3 +88,16 @@ fn,0x0005df60,task0a_micon_rx,,MiconMsg/Resona RX router (INFERRED)
 fn,0x000a45c4,task35_link_fda0,,
 fn,0x000bf388,task40_link_router,,posts to 0x1a or 0x35 by config flag
 fn,0x000a1cf0,task1f_service,,generic service (code 6, 12-byte payload) from many tasks
+fn,0x00088108,iebus_hw_enable,,on-chip IEBus controller enable: UAR(F366)=own addr, SAR(F368)=0x100, CDR(F36E)=0xF, PSR(F361)=0x80, BCR(F360)=0x88
+fn,0x000880b4,iebus_hw_init,,IEBus controller reset: BCR=0, UAR=SAR=0x100, CDR=0xF
+fn,0x000a8064,iebus_tx_start,,load SAR=dest, DLR=len, DR=data[0]; BCR=0xC0 (master request) or 0xE0 (+broadcast)
+fn,0x000a8138,iebus_isr_data,,IEBus data interrupt: feed next TX byte to DR / store RX byte
+fn,0x000a8218,iebus_isr_status,,IEBus status interrupt: RX complete -> verify checksum -> message slot; TX complete/retry
+fn,0x000a7ec4,ganet_send_ack,,2-byte GA-Net reply {0x80, checksum} to 0x100+n
+fn,0x000acf70,ganet_text_sender,,class 0x10 poll / 0x50 / 0x60 text frames to every display logical device (0x01..0x61); text in 16-byte chunks
+fn,0x000ae654,ganet_device_sender,,per-logical-device command frames (class 0x40/0x50/0x60)
+fn,0x000a8fb8,ganet_cmd_frame,,build class-0x30 command frame for a logical device
+fn,0x000afdb4,ganet_frame_alloc,,claim the TX frame: dest = unit addr of the device record holding the logical device, d622 = logical device
+fn,0x000ad738,ganet_dev_lookup,,find device records (16 B @0x03ffd6c4) that list a logical device
+fn,0x000b0104,task1d_from_gadisp,,GADISP code -> GA-Net page code (0x0a->04, 0x10->0b, 0x12->12, 0x14/0x1b->22, 0x16/0x1d->23, ...) into the 12-byte request ring @0x03ffd7f0
+fn,0x000a719c,csib_fdb0_engine,,task 0x35 module: CSIB FDB0 device-link request dispatcher

@@ -43,9 +43,10 @@ THE CHAIN
   slow serial path (INFERRED; not a wire measurement).
 
 SUB-CPU SIDE: WHAT IS KNOWN (see SubCPU-RTOS-Dispatch-Map.txt)
-  * The iMID display path is GADISP (task 0x0b) -> task 0x1d -> disp_frame_build (IEBus-style
-    12-bit addressing, own 0x100, dest 0x1ff/0x100+n) -> serial_hal ch3 -> CSIB @0xFFFFFDB0.
-    That is where artwork must leave the sub-CPU if it goes to the iMID.
+  * The iMID display path is GADISP (task 0x0b) -> task 0x1d -> disp_frame_build (own 0x100,
+    dest 0x1ff/0x100+n) -> the V850's on-chip IEBus controller @0xFFFFF360
+    (SubCPU-DisplayTask-0x1d-which-wire.txt). Track text uses class-0x60 messages; artwork,
+    if it goes to the iMID, must leave through the same controller via some other sender.
   * Group 0x27 is NOT in the sub-CPU MiconMsg routing table @0x18880 (which covers groups
     11 12 13 21 22 23 24 2a 31 39 3a 51 53 55 56 57 59 5a 60 61 67 68 69 6b 71). How the
     sub-CPU receives 0x27 is OPEN (another dispatch path, or not handled by this build).

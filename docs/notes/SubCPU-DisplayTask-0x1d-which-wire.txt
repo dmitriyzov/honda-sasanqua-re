@@ -1,94 +1,163 @@
-Sub-CPU display output: which wire reaches the iMID, and the sub-CPU peripheral map
-==================================================================================
+Sub-CPU display output: the GA-Net (IEBus) frame layout and the sub-CPU peripheral map
+=====================================================================================
 Current state as of 2026-12-09. Static analysis of analysis/MEF_sections/SYS_INF_subcpu.bin
-(V850:LE:32:default, VA = file offset + 0x14d00, Ghidra project crv-bcan). Task model,
-names and the display path in detail: SubCPU-RTOS-Dispatch-Map.txt. GA-Net capture
-hand-off: honda-imid-duet-re/docs/notes/GA-Net-HANDOFF.txt and reference/ga-net.md.
+(V850:LE:32:default, VA = file offset + 0x14d00, Ghidra project crv-bcan; names applied by
+tools/ghidra/names/crv-bcan.names.csv). Task model: SubCPU-RTOS-Dispatch-Map.txt. GA-Net
+capture hand-off: honda-imid-duet-re/docs/notes/GA-Net-HANDOFF.txt and reference/ga-net.md.
 
 ANSWER
   The WinCE side is bus-agnostic: it hands now-playing text to GADISP on the sub-CPU, which
-  alone drives the iMID wire. The sub-CPU sends display frames as:
-    GADISP (task 0x0b) -> task 0x1d -> disp_frame_build -> serial_hal ch3 -> CSIB @0xFFFFFDB0
-  disp_frame_build writes own address 0x100 and destination 0x1ff (broadcast) or 0x100+n:
-  12-bit IEBus-style addressing. So the iMID text wire is GA-Net (IEBus), driven through a
-  clocked-serial interface - consistent with an external uPD6708-class IEBus controller.
-  Grade: path MEASURED except the last same-module hop into the ch3 helpers; "CSIB @FDB0 =
-  the IEBus controller" INFERRED from the addressing.
+  alone drives the iMID wire. The sub-CPU's display frames go out through the V850's ON-CHIP
+  IEBus controller (registers 0xFFFFF360-0xFFFFF372):
+    GADISP (task 0x0b) -gadisp_post-> task 0x1d (task1d_from_gadisp: request ring)
+      -> ganet_text_sender / ganet_device_sender / ganet_cmd_frame -> disp_frame_build
+      -> iebus_tx_start (SAR/DLR/DR/BCR) -> iebus_isr_data feeds the remaining bytes
+  Received frames come back through iebus_isr_status into the 38-byte message slots
+  @0x03ffd240. There is NO external IEBus protocol controller (no uPD6708 / uPD72042B-class
+  chip) on this path; the board needs only a bus driver/receiver between the V850 pins and
+  GA BUS+/- (connector D1/D7).
+  Grade: MEASURED (register accesses, frame assembly, checksum), except the register NAMES,
+  which are INFERRED from how each register is used. The usage matches the IEBus controller
+  register set NEC documents for the V850/SB1/SB2 (BCR, PSR, SSR, UAR, SAR, PAR, CDR, DLR,
+  DR, ...), which sits at a different base there (0xFFFFF3E0).
+
+PITFALL: CSIB @0xFFFFFDB0 IS NOT THE DISPLAY LINK
+  It is easy to route display frames through serial_hal ch3 / CSIB @FDB0 because the CSIB
+  helpers sit in the same address range as disp_frame_build. They don't belong to it:
+  csib_fdb0_xfer_a..d are steps of a register-style device transaction (write, address,
+  address|R, read N) started from task 0x35's module-link requests (csib_fdb0_engine
+  0xa719c <- task35_link_fda0_*). CSIB FDB0 is a second device link of that module.
+
+REGISTER USE (MEASURED from iebus_hw_init 0x880b4, iebus_hw_enable 0x88108, iebus_tx_start
+0xa8064, iebus_isr_data 0xa8138, iebus_isr_status 0xa8218)
+  F360  control (BCR):    0 off, 0x88 enabled + slave receive, 0xC0 master request,
+                          0xE0 master request + broadcast
+  F361  (PSR):            0x80 when enabled (mode/clock bits; meaning OPEN)
+  F363  slave status:     bit 0x10 = last frame was broadcast; 0x40/0x20 checked on RX
+  F364  interrupt status: read and cleared in both ISRs (0x40 error/end, 0x20 start,
+                          0x08 frame done, 0x04 next byte)
+  F366  unit address:     own address, 0x100
+  F368  slave address:    destination of the next TX (0x100+n or 0x1ff)
+  F36A  partner address:  master address of a received frame
+  F36E  control data:     0x0F = "write data" (never changed while running)
+  F36F  telegraph length: TX length / RX length
+  F370  data:             one byte per data interrupt
+  Also F348 = 0x13 on enable and F1EC/F1EE = 7 (pin/clock setup).
+
+FRAME LAYOUT (MEASURED unless marked)
+  IEBus header (in hardware): master = 0x100 (the HU), slave = 0x100+n (unicast) or 0x1FF
+  (broadcast), control = 0xF, length = L (data bytes including the checksum).
+  Data field, L bytes:
+    [0]  class       0x10 poll, 0x17, 0x30-0x32 commands, 0x40, 0x50/0x51 replies/status,
+                     0x60 page/text. +0x08 when the target device record has flag 0x80
+                     (byte 7 bit 7), giving 0x18, 0x38-0x3A, 0x48, 0x58/0x59, 0x68.
+    [1]  page/sub    class 0x60: the page code (below); otherwise 0x00, 0x01 or 0x0D
+    [2]  logical device the message is for (see DEVICES)
+    [3]  status flags (FUN_000ad7c8: 0x02, 0x10/0x50/0xD0, 0x01) or 0
+    [4]  usually 1 or a mode value
+    [5]  opcode       (class 0x30/0x50 frames)
+    [6..L-2] arguments
+    [L-1] checksum, 8-bit sum:
+          (0x8F unicast | 0x0F broadcast) + L + sum(data[0..L-2]) + swap(own) + swap(dest)
+          where swap(a) = ((a >> 4) + (a << 4)) & 0xFF on the 12-bit address.
+          The TX builder, the RX verifier and the 2-byte reply all use the same formula.
+          Frames failing it are dropped on receive.
+  Reply frame (ganet_send_ack 0xa7ec4): L = 2, data {0x80, checksum}.
+  Longest message built: 30 data bytes + checksum (class 0x51 opcode 0xE1, 23 argument
+  bytes). PITFALL: this does NOT rule out mode 0. DLR is the telegraph (message) length;
+  the controller splits a telegraph longer than the mode's per-frame maximum (16 bytes in
+  mode 0) across frames and counts the remainder in its communication count register. So
+  in mode 0 a 25-byte text message is two frames on the wire.
+
+TEXT FRAMES (class 0x60; ganet_text_sender 0xacf70, MEASURED)
+  Sent to every device record that lists a display logical device (0x01, 0x11, 0x21, 0x31,
+  0x41, 0x51, 0x61), one frame each. L = 25 (24 data + checksum):
+    [0] 0x60 (0x68)   [1] page code   [2] logical device   [3] 0
+    [4..6] three bytes copied from the source's 20-byte line record
+    [7] field | chunk<<4   (chunk 0 = bytes 0-15 of the string, chunk 1 = bytes 16-31)
+    [8..23] 16 text bytes: pre-filled 0xFF, then up to 16 bytes of the string; all 0x00
+            when the record has no string. So a field is at most 32 bytes in two frames.
+  The text encoding is OPEN (a capture will show it).
+  Page code from the GADISP request code (task1d_from_gadisp 0xb0104):
+     GADISP 0x0a -> 0x04   0x10 -> 0x0B   0x12 -> 0x12   0x14 -> 0x22   0x16 -> 0x23
+            0x1b -> 0x22   0x1d -> 0x23   (also 7 -> 0x02, 8 -> 0x07, 9 -> 0x04,
+            0x0e -> 0x24, 0x0f -> 0x0B, 0x11 -> 0x12, 0x13/0x1a -> 0x22, 0x15/0x1c -> 0x23,
+            0x19 -> 0x25, 0x1e -> 0x34; 0x17/0x18 use class 0x62 page 0x0F)
+  The page codes match the source codes the meter protocol uses (0x22 iPod, 0x23 BTA,
+  0x34 CarPlay; SubCPU-GADISP notes), so page = which source's screen (INFERRED from that
+  match). FUN_0003e630 picks the GADISP code from the current source kind (4 -> 0x0a/0x10,
+  6 -> 0x12, 7 -> 0x14, 8 -> 0x16, 9 -> 0x1b, 10 -> 0x1d) and posts each line record twice:
+  field|0x00 and field|0x10. Line records: 0x03fe4104..0x03fe4234 (0x4c apart), 0x03fe4280,
+  0x03fe428c, 0x03fe4298, 0x03fe42b0, 0x03fe72a0, 0x03fe72ec.
+  OPEN: which field number is title / artist / album.
+
+DEVICES (MEASURED structure, contents filled at run time)
+  Device records, 16 bytes @0x03ffd6c4, count @0x03ffd761: [0] unit address low byte
+  (frame goes to 0x100 + this), [1] low nibble = number of logical devices, [2..] the logical
+  device IDs, [7] flags (0x80 = use the +0x08 class variant). ganet_dev_lookup finds the
+  records listing a logical device. The table is learned from the bus, so the iMID's unit
+  address is not in the image; a capture shows it.
+  Logical devices the HU addresses: displays 0x01/0x11/.../0x61; per-device mailboxes 0x06,
+  0x16, 0x26, 0x36, 0x07, 0x15, 0x19, 0x11, 0x21, 0x31, 0x51; 0x1E (fixed target);
+  0x0E/0x1E/0x2E (class 0x17).
+
+WHAT A FIRST CAPTURE SHOULD SHOW (prediction to check against)
+  * Master 0x100, control 0xF, messages up to 31 data bytes (split into 16-byte frames if
+    the bus is mode 0), last message byte = the checksum above.
+  * On a track change with a source on screen: a burst of 25-byte messages starting 0x60
+    (or 0x68), page 0x22 for iPod, two messages per text field (byte 7 = f and 0x10|f).
+  * Short replies {0x80, ck} and periodic class-0x10 polls to each logical device.
+  * The iMID's own frames back to 0x100 (its unit address = the n in 0x100+n).
 
 NOT CAN / B-CAN (MEASURED, independent of the bus capture)
-  The display/meter subsystem (0x39xxx formatter + the per-source screen builders) makes no
-  reference to the CAN controller (0x03FEC000/600) and no call into the CAN driver (0x90xxx).
-  This agrees with the B-CAN capture (BCAN-RESULT-no-text-on-bcan.txt) and the iMID pinout.
+  The display subsystem makes no reference to the CAN controller (0x03FEC000/600) and no
+  call into the CAN driver (0x90xxx). This agrees with the B-CAN capture
+  (BCAN-RESULT-no-text-on-bcan.txt) and the iMID pinout.
 
-DISPLAY SUBSYSTEM STRUCTURE (MEASURED)
+DISPLAY SUBSYSTEM ABOVE TASK 0x1d (MEASURED)
   * Dispatcher by AV source id: FUN_0003981c switches on pcVar5[6] and routes to per-source
-    screen builders:
-       0xf0-0xf4 (CarPlay/projection)   -> FUN_00113bf2 / FUN_000f938c
-       0x75/0x73/0x70-0x74 (iPod/USB)   -> FUN_00045f48 / FUN_000f3674 (and FUN_000f4c90)
-       0x39 (BTA)                        -> FUN_000f3674 / FUN_000f1b4a
-       0x45, 0xa0-0xa6, 0xc9-0xcc ...    -> FUN_000f938c / FUN_00113bf2
-    (ids = AV source ids, reference/AV-AudioSource-ID-Table.txt).
+    screen builders (0xf0-0xf4 CarPlay/projection; 0x70-0x75 iPod/USB; 0x39 BTA; ...).
   * Builders emit a compact 3-byte display protocol {code, data, group} decoded in
-    FUN_0003a03c (source->code: 0x22 iPod, 0x23 BTA, 0x34 CarPlay, ...; group mostly 0x07,
-    some 0x06/0x01), queued in a ring at gp-0x6ecc (0x03FF1240; head gp-0x14065, tail
-    gp-0x14064, de-duplicated). This is a display protocol, not CAN frame construction.
+    FUN_0003a03c (source->code: 0x22 iPod, 0x23 BTA, 0x34 CarPlay, ...), queued in a ring at
+    gp-0x6ecc (0x03FF1240).
 
 PERIPHERAL MAP (MEASURED, direct register accesses)
-  * CAN (Renesas FCAN): ch0 @0x03FEC000, ch1 @0x03FEC600 (bit timing 0x330a, mailboxes at
-    +0x40..). Driver module 0x90000-0x91fff; two channels = B-CAN + F-CAN.
+  * IEBus controller @0xFFFFF360 (above) - the GA-Net port.
+  * CAN (Renesas FCAN): ch0 @0x03FEC000, ch1 @0x03FEC600. Driver module 0x90000-0x91fff;
+    two channels = B-CAN + F-CAN.
   * GPIO ports 0xFFFFF000 / 0xFFFFF400 pages (gpio_set_pin @0x88ca6, pin-indexed).
   * Timers 0xFFFFFD00/D10/D20/D30.
   * serial_hal @0x8c344: jmp [serial_hal_table 0x1b154 + ch*4]; args (channel, op, arg,
     databyte). ops: 0/1 init+configure, 7/9 send data byte, 0x10 send command byte, 0xb read
     byte, 0xc/d/e interrupt enable/clear, 0x18 read status.
-      ch1  CSIB @0xFFFFFD90 (data FD90, CTL0 FD92, mode FD94, status FD96, flags FD9A)
+      ch1  CSIB @0xFFFFFD90
       ch2  CSIB @0xFFFFFDA0 - module link: task 0x35, radio-tuner session (task 0x3f)
-      ch3  CSIB @0xFFFFFDB0 - display link: task 0x1d (GA-Net controller, INFERRED)
-      ch6  UARTA0 @0xFFFFFA00  CTL0 0xf2 = 8N1, CTL1 3, CTL2 0xcf
-      ch7  UARTA1 @0xFFFFFA10  8E1 {CTL0 0x1e|0xc0, CTL1 3, CTL2 0xcf} or 8N1 {0x12,1,0x8a},
-           chosen at init by config item 8 (below). TX FA17, RX FA16.
-      ch8  UARTA2 @0xFFFFFA20  CTL0 0xfe = 8E1, CTL2 0x8a (~12x faster than ch7's 8E1)
-      ch9  UARTA3 @0xFFFFFA30  CTL0 0x12 = 8N1
-    Channels actually called: 1, 2, 3, 6, 8, 9, 0xa, 0xb, 0x11 (310 call sites; 2 sites pass
-    the channel from a variable). PITFALL: Ghidra's reconstructed switch in serial_hal shows
-    "case 2: break" and an older decompile suggested ch2 falls through to ch3 - both are
-    artifacts of the jump table; each channel has its own handler.
-  * A GPIO bit-bang routine FUN_0008dcca / 0008dd2e toggles port 0xFFFFF408 with timed
-    delays, gated by status 0xFFFFFD9x, and is called from the CSIB init. Purpose OPEN.
+      ch3  CSIB @0xFFFFFDB0 - second device link of task 0x35's module (see PITFALL)
+      ch6  UARTA0 @0xFFFFFA00  8N1
+      ch7  UARTA1 @0xFFFFFA10  8E1 or 8N1 by config item 8 - never called
+      ch8  UARTA2 @0xFFFFFA20  8E1, ~12x faster than ch7's 8E1
+      ch9  UARTA3 @0xFFFFFA30  8N1
+    Channels actually called: 1, 2, 3, 6, 8, 9, 0xa, 0xb, 0x11. PITFALL: Ghidra's switch in
+    serial_hal shows "case 2: break" - an artifact of the jump table; each channel has its
+    own handler.
 
 DUET-FORMAT OUTPUT (UARTA1) - present in the HAL, unused by this build (MEASURED)
-  UARTA1's 8E1 mode at the A0 divisor is the DUET async format (19200 8E1; crv-duet-decoded).
-  But no call site passes channel 7, and the A1 registers are touched only by the HAL's own
-  channel-7 handler and by the startup peripheral reset (FUN_00088194 zeroes every block). The display-audio iMID variant has its DUET pins "Not used". So
-  "make this HU speak DUET" would need a firmware patch (init A1 + route now-playing to it)
-  AND a physical pin that reaches the iMID - not a config flip.
-  Config reader: FUN_0006d156(cat, item) = byte[gp-0x5e98 + item*2 + (cat==1?0:1)]
-  (table @0x03FF2274, loaded from the HU's coding at startup). HAL ch7 init calls
-  FUN_0006d156(1,8): 1 -> 8E1, else -> 8N1 at a ~6x faster baud. Item 8 only matters if A1
-  is ever initialized; it is not a GA-Net-vs-DUET routing switch.
+  UARTA1's 8E1 mode at the A0 divisor is the DUET async format (19200 8E1). No call site
+  passes channel 7; the display-audio iMID variant has its DUET pins "Not used". Making this
+  HU speak DUET would need a firmware patch AND a physical pin that reaches the iMID.
+  Config reader: FUN_0006d156(cat, item) = byte[gp-0x5e98 + item*2 + (cat==1?0:1)].
 
-WHAT THE uPD6708 DATASHEET IMPLIES (honda-imid-duet-re/reference/ga-net.md)
-  * The uPD6708 is a protocol controller, not a transceiver: framing, parity, per-byte ACK
-    and arbitration happen in the chip. The host reaches it over a three-line clocked serial
-    (SCK, SO, SI, MSB first): command register + 4-byte TX FIFO, 20-byte RX FIFO, IRQ.
-    Host commands (CMR low nibble): 0000 INIT (own address + condition), 0001 SETSA (slave
-    address), 0010 MREQ1, 0011 MREQ2 (master request), 0100 ABORT, 0101 SETSD (slave data),
-    0110 GETSTA, 0111 SETREV. MREQ1 parameters: [broadcast + control bits][byte COUNT]
-    [data0][data1]; longer messages = MREQ1 then repeated MREQ2 (a feed loop).
-  * serial_hal's op 0x10 (command byte) vs op 9 (data byte) matches CMR vs FIFO, and
-    disp_frame_build's own address 0x100 matches INIT's own-address parameter.
-  * Consequence: if the HU uses a uPD6708-class controller, the IEBus bit framing is in the
-    chip, not in this image; static RE recovers the MESSAGE CATALOG (the payload handed to
-    MREQ1/MREQ2), which is what the project needs. Signature of a now-playing transmission:
-    SETSA then MREQ1 with control 0xF (write data) or 0xE (write command).
-  * Cheapest hardware confirmation: read the part markings near HU connector D (D1 GA BUS-,
-    D7 GA BUS+). A uPD6708, HA12240 or similar 16-pin NEC/Renesas part answers it.
-  * Numbers: mode 0 is ~163 us/bit; the datasheet's "approx. 3.9 Kbps" is the payload rate
-    at maximum frame size. GA-Net is slower than DUET (~488 B/s best case vs 1745 B/s).
+HARDWARE CONSEQUENCES
+  * The chip markings near connector D will show a bus driver/receiver at most, not a
+    protocol controller - the controller is inside the V850.
+  * The capture front end is unaffected: GA-Net is still IEBus on the wire, and nothing here
+    changes the mode-0 expectation (reference/ga-net.md). A decoder must reassemble a
+    message that spans frames before checking the checksum.
 
 OPEN
-  * The iMID frame layout: read task1d_display_link / disp_link_process / disp_frame_build
-    in the decompile dump and look for the SETSA/MREQ1 pattern in the ch3 command bytes.
-  * Absolute baud rates (needs the peripheral clock fXX from startup).
-  * Config item 8's value on this unit (EEPROM/coding; not in the image).
-  * Physical confirmation of CSIB @FDB0 -> GA-Net (teardown or capture).
+  * Field numbers for title/artist/album; text encoding; the iMID's unit address and
+    logical devices (all visible in one capture).
+  * IEBus mode on this car (PSR 0x80 / F348 0x13 meanings, or the bit period on a capture),
+    and exactly how a multi-frame message's length fields look on the wire.
+  * How artwork (MiconMsg group 0x27) leaves the sub-CPU - not through the class-0x60 text
+    frames; look for a bulk sender into the same message slots.

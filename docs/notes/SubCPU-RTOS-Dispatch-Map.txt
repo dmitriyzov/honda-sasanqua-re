@@ -85,10 +85,11 @@ firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c (query with rg).
      0x0e  task0e_bcan_svc: B-CAN service. Routing table sends 51/07 (BCANSendData), 51/86
            RequestBCANReceiveDataInfo, 61/21 BCANCheckStartInfo, 61/24
            NotifyBCANReceiveSettingsInfo here.
-     0x1d  task1d_display_link: display transport. Exchanges messages with 0x0b, 0x18, 0x0f;
-           disp_link_process (0xa927c) walks 38-byte TX slots disp_txq @0x03ffd240;
-           disp_frame_build (0xa7f60) writes own address 0x100, destination 0x1ff (broadcast)
-           or 0x100+n, length, checksum seeded 0x8f; disp_csib_xfer_* call serial_hal ch3.
+     0x1d  task1d_display_link: GA-Net link. Exchanges messages with 0x0b, 0x18, 0x0f;
+           drives the on-chip IEBus controller @0xFFFFF360 (iebus_tx_start, two ISRs);
+           received messages land in 38-byte slots @0x03ffd240; disp_frame_build (0xa7f60)
+           sends master 0x100 -> 0x100+n or broadcast 0x1ff with an 8-bit checksum. Frame
+           layout: SubCPU-DisplayTask-0x1d-which-wire.txt.
      0x1f  task1f_service: generic service; 8 tasks post code 6 with a 12-byte payload.
      0x35  task35_link_fda0: module link over serial_hal ch2 (csib_fda0_engine). Descriptor
            GanetDesc (0x18 B; historical name): [0] type (4/5 write, 1/2 read), [2] tag,
@@ -104,11 +105,11 @@ firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c (query with rg).
    has its own handler and register block:
      ch1  0x8cb88  CSIB @0xFFFFFD90 (ports F408/F428..)   csib_fd90_engine (0xa6664)
      ch2  0x8cd8c  CSIB @0xFFFFFDA0 (ports F412/F432..)   csib_fda0_engine (0xa5378), task 0x35
-     ch3  0x8cfd8  CSIB @0xFFFFFDB0 (ports F40D/F42D..)   display transport, task 0x1d
+     ch3  0x8cfd8  CSIB @0xFFFFFDB0 (ports F40D/F42D..)   csib_fdb0_engine (0xa719c), task 0x35
      ch6-9         UARTA0-3 @0xFFFFFA00/10/20/30 (A0 8N1, A1 8E1-or-8N1, A2 8E1-fast, A3 8N1)
    ops: 0/1 init+configure, 7/9 send data byte, 0x10 send command byte, 0xb read byte.
-   CSIB @FDB0 = the GA-Net (IEBus) controller interface: INFERRED from the 12-bit
-   master/broadcast addressing in disp_frame_build; consistent with a uPD6708-class CSI chip.
+   GA-Net is NOT on serial_hal: it uses the on-chip IEBus controller @0xFFFFF360. PITFALL:
+   csib_fdb0_xfer_* sit next to disp_frame_build in the image but belong to task 0x35.
    PITFALL: Ghidra's reconstructed switch in serial_hal shows "case 2: break" and older
    decompiles suggested ch2 falls through to ch3 - both are artifacts; read the table.
 
@@ -285,9 +286,8 @@ firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c (query with rg).
    way - OPEN.
 
 7. OPEN / NEXT
-   * Read task1d_display_link / disp_link_process / disp_frame_build in the decompile dump
-     for the on-wire iMID frame layout (header, addressing, payload, checksum).
-   * The hop disp_link_process -> disp_csib_xfer_* is same-module but not a traced edge.
+   * GA-Net message catalog: field numbers for title/artist/album and the text encoding
+     (layout in SubCPU-DisplayTask-0x1d-which-wire.txt; a capture settles the rest).
    * How MiconMsg groups missing from the routing table (0x27 artwork) reach the sub-CPU.
    * PosterMap: 48 sites take dest from a stack-spilled parameter (dest=LD(0x10)); resolve
      them via wrapper callers to complete the who-posts-to-whom graph.
