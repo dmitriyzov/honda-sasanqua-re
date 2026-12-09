@@ -107,3 +107,11 @@ fn,0x000f4020,ipod_usb_line_records_init,,init line records: iPod field IDs 0xB8
 fn,0x000f3c6c,ipod_usb_screen_init,,picks iPod (kind 7) or USB (kind 6) field-ID set
 fn,0x000f847c,ipod_lines_reset,,clear iPod line buffers; registers lines 4104,419c,4150,41e8 (+4234,+72a0)
 fn,0x000f9394,gadisp_request_field,,ask the main CPU for one field: post to task 0x0a code 0x8b with field index n (iPod: n = mask bit)
+fn,0x000ab220,ganet_link_sm,,GA-Net link state machine (state 0x03ffd648): 0x10 reset device table, 0x12 broadcast {0x00}, 0x13 collect replies 1 s, 0x14 capability msg, 0x15-0x16 group msg, 0x17 run
+fn,0x000a86b8,ganet_rx_find,,find a disp_txq slot by status byte (0x9f = received) and optionally data[0]
+fn,0x000acc64,ganet_enum_add_device,,enumeration reply (data[0] 0x01, or 0x09 = +0x08 class variant) -> device record: unit addr, count, up to 5 logical devices
+fn,0x000ad834,ganet_caps_msg,,build per-device message class 0x02 listing the HU's page codes (0x22 iPod, 0x23 BTA, 0x34 CarPlay if config 0x1a == 0, ...)
+fn,0x000adc18,ganet_group_msg,,build per-device message class 0x06 (0x0E flagged) listing devices grouped by record byte 1 high nibble
+data,0x03ffd6c4,ganet_dev_table,byte[112],7 x 16-byte GA-Net device records: [0] unit addr low byte, [1] lo nibble = logical-device count / hi nibble = group, [2..6] logical devices, [7] flags (0x80 = +0x08 class)
+data,0x03ffd761,ganet_dev_count,byte,number of GA-Net device records (max 7); reset in link state 0x10
+data,0x03ffd648,ganet_link_state,byte,GA-Net link state (see ganet_link_sm)

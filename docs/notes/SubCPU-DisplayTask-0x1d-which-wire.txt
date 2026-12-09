@@ -115,11 +115,34 @@ TEXT FRAMES (class 0x60; ganet_text_sender 0xacf70, MEASURED)
   0xBA/0xBD/0xBE/0xBF. E2 needs the same answer (it fills those cache slots).
 
 DEVICES (MEASURED structure, contents filled at run time)
-  Device records, 16 bytes @0x03ffd6c4, count @0x03ffd761: [0] unit address low byte
-  (frame goes to 0x100 + this), [1] low nibble = number of logical devices, [2..] the logical
+  Device records (ganet_dev_table), 7 x 16 bytes @0x03ffd6c4, count @0x03ffd761 (max 7):
+  [0] unit address low byte (frame goes to 0x100 + this), [1] low nibble = number of logical
+  devices, high nibble = group (starts at 1; what raises it is OPEN), [2..6] up to 5 logical
   device IDs, [7] flags (0x80 = use the +0x08 class variant). ganet_dev_lookup finds the
-  records listing a logical device. The table is learned from the bus, so the iMID's unit
-  address is not in the image; a capture shows it.
+  records listing a logical device. The table is learned from the bus at link start
+  (ENUMERATION below), so the iMID's unit address is not in the image; a capture shows it.
+
+ENUMERATION (ganet_link_sm 0xab220, state byte 0x03ffd648; code MEASURED, meanings INFERRED)
+  0x10  clear the device table and count; wait 100 ms (0x11).
+  0x12  broadcast to 0x1FF, L = 2: data {0x00, checksum}.
+  0x13  for 1 s, take every received message whose data[0] is 0x01 or 0x09
+        (ganet_rx_find on slot status 0x9f) and pass it to ganet_enum_add_device 0xacc64:
+          record[0]    = the sender's unit address low byte
+          record[1]    = 0x10 | (reply data[1] & 0x0F)      (logical-device count)
+          record[2..6] = reply data[2..6], zeroed past the count
+          record[7]    = 0x01, | 0x80 when data[0] = 0x09
+        A sender already in the table is updated, not added. If one expected device
+        (byte 0x03ff4ca1) has not answered when the 1 s ends, re-broadcast and wait 1 s more.
+  0x14  per device: ganet_caps_msg 0xad834, class 0x02, a list of page codes: 0x04 (0x0B
+        on one config), 0x0D, 0x0F, 0x12, 0x22, 0x23, 0x24, [0x25 if item 0x53], 0x45,
+        [0x34 if config item 0x1a == 0], [0x07 on one condition]. Read as "the source
+        screens this HU can send" (INFERRED from the page-code match). Logical device 0x51
+        is skipped here when flag 0x10 of 0x03ffd78c is set.
+  0x15-0x16  per device in group >= 2: ganet_group_msg 0xadc18, class 0x06 (0x0E for
+        flagged devices), listing the devices of each group. What the groups mean is OPEN.
+  0x17  normal running: polls and text to the records ganet_dev_lookup returns.
+  Consequence for capture: the iMID's reply in the first ~1 s after the HU starts gives its
+  unit address and logical devices directly, so start recording BEFORE key-on.
   Logical devices the HU addresses: displays 0x01/0x11/.../0x61; per-device mailboxes 0x06,
   0x16, 0x26, 0x36, 0x07, 0x15, 0x19, 0x11, 0x21, 0x31, 0x51; 0x1E (fixed target);
   0x0E/0x1E/0x2E (class 0x17).
@@ -127,6 +150,9 @@ DEVICES (MEASURED structure, contents filled at run time)
 WHAT A FIRST CAPTURE SHOULD SHOW (prediction to check against)
   * Master 0x100, control 0xF, messages up to 31 data bytes (split into 16-byte frames if
     the bus is mode 0), last message byte = the checksum above.
+  * At HU start: broadcast 0x100 -> 0x1FF {0x00, ck}; replies to 0x100 starting 0x01 or
+    0x09 (one per device: count + logical-device IDs); then per device a class-0x02 page
+    list (contains 0x22, and 0x34 if CarPlay is enabled) and class-0x06/0x0E group lists.
   * On a track change with a source on screen: a burst of 25-byte messages starting 0x60
     (or 0x68), page 0x22 for iPod, field ID in byte 5 (0xB8/0xB9/0xBA/0xBF ... for iPod),
     two messages per field (byte 7 = 0x0? then 0x1?).
@@ -180,7 +206,11 @@ HARDWARE CONSEQUENCES
 
 OPEN
   * Which iPod field ID is title/artist/album; text encoding; the iMID's unit address and
-    logical devices (all visible in one capture).
+    logical devices (all visible in one capture; the address and devices in the
+    enumeration reply at key-on).
+  * Enumeration details: the other page codes in the class-0x02 list (0x0D, 0x0F, 0x24,
+    0x45, 0x07), what sets a device's group above 1, why logical device 0x51 is special,
+    and whether the old DUET iMID does anything with page 0x34.
   * IEBus mode on this car (PSR 0x80 / F348 0x13 meanings, or the bit period on a capture),
     and exactly how a multi-frame message's length fields look on the wire.
   * How artwork (MiconMsg group 0x27) leaves the sub-CPU - not through the class-0x60 text
