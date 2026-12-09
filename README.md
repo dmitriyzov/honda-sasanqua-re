@@ -1,4 +1,4 @@
-# honda-sasanqua-re
+# Honda CR-V CarPlay HU Reverse-Engineering
 
 Reverse-engineering notes for the Mitsubishi/Melco **"Sasanqua"** Honda head unit —
 SH4 Windows CE main CPU plus an NEC/Renesas V850 sub-CPU — as shipped in the 2016 CR-V
