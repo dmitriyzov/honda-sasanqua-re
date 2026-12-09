@@ -13,14 +13,19 @@ public class StateTables extends GhidraScript { public void run() throws Excepti
 
  DecompInterface di=new DecompInterface(); di.openProgram(currentProgram);
  Pattern pt=Pattern.compile("PTR_[A-Za-z_]*ram_([0-9a-f]{6,8})_ram_([0-9a-f]{6,8})\\)\\[([^\\]]+)\\]");
- List<Function> tasks=new ArrayList<>(); for(Function f: currentProgram.getFunctionManager().getFunctions(true)) if(f.getName().contains("task_h")) tasks.add(f);
+ List<Function> tasks=new ArrayList<>(); for(Function f: currentProgram.getFunctionManager().getFunctions(true)) if(f.getName().contains("task_h")||f.getName().matches("task[0-9a-f]{2}_.*")) tasks.add(f);
  int made=0;
  for(Function f: tasks){
   var z=di.decompileFunction(f,60,monitor); if(z==null||z.getDecompiledFunction()==null) continue;
-  Matcher m=pt.matcher(z.getDecompiledFunction().getC());
-  if(!m.find()){ o.println(f.getName()+"  (no state table)"); continue; }
-  long tab=Long.parseLong(m.group(2),16); String idx=m.group(3);
-  String tn=f.getName().replaceAll(".*(task_h[0-9a-f]{2}).*","$1");
+  String cc=z.getDecompiledFunction().getC();
+  Matcher m=pt.matcher(cc);
+  // second form: (&switchD_ram:XXXX::switchdataD_ram_TABLE)[idx]  (e.g. task 0x1f)
+  Matcher m2=Pattern.compile("switchdataD_ram_([0-9a-f]{6,8})\\)\\[([^\\]]+)\\]").matcher(cc);
+  long tab; String idx;
+  if(m.find()){ tab=Long.parseLong(m.group(2),16); idx=m.group(3); }
+  else if(m2.find()){ tab=Long.parseLong(m2.group(1),16); idx=m2.group(2); }
+  else { o.println(f.getName()+"  (no state table)"); continue; }
+  String tn=f.getName().matches(".*task_h[0-9a-f]{2}.*")?f.getName().replaceAll(".*(task_h[0-9a-f]{2}).*","$1"):f.getName();
   o.println(tn+" @"+f.getEntryPoint()+"  table=0x"+Long.toHexString(tab)+"  index="+idx);
   Map<Long,Integer> first=new LinkedHashMap<>(); int i=0;
   for(;i<256;i++){ long v; try{ v=currentProgram.getMemory().getInt(sp.getAddress(tab+i*4L))&0xffffffffL; }catch(Exception e){break;}

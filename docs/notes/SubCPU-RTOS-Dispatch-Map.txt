@@ -238,3 +238,61 @@ from the image unless marked INFERRED.
 TOOLS (tools/ghidra): FindAnyToken, ScanWords, ThunkInfo, CallSiteCtx, PosterMap,
 DumpFnTable, DefineTableFuncs, StateTables, SetGpTp, RefsTo, DisasmFresh, CallersDecomp (fixed:
 now follows thunks of the target - the bug behind the fake wall).
+
+================================================================================
+ROUND 2 (2026-12-09, same day): task 0x3f decoded; the real display path; HAL fixed
+================================================================================
+Done on the glue-fixed, gp-resolved, fully-named program via the decompile dump
+(firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c + rg). Names below are now in
+tools/ghidra/names/crv-bcan.names.csv.
+
+A. SERIAL HAL (MEASURED, instruction level). serial_hal (0x8c344, was "uarta_driver") does
+   jmp [0x1b154 + ch*4]; every channel has its OWN handler and its OWN register block:
+     ch1 -> 0x8cb88  CSIB @0xFFFFFD90 (ports F408/F428..)
+     ch2 -> 0x8cd8c  CSIB @0xFFFFFDA0 (ports F412/F432..)
+     ch3 -> 0x8cfd8  CSIB @0xFFFFFDB0 (ports F40D/F42D..)
+     ch6-9 -> UARTA0-3 @0xFFFFFA00..A30
+   CORRECTS which-wire (2)"ch 2 FALLS THROUGH to ch 3": that came from a broken pre-glue
+   decompile; Ghidra's reconstructed switch even shows "case 2: break". Both are wrong.
+
+B. TASK 0x3f = RADIO TUNER CONTROLLER (not now-playing). MEASURED structure:
+   * Fed by Resona part functions via table 0x24104 (42 x {fn<<16|flag, handler, 0}):
+     f64 (one byte 1..8 -> code 0x0b, else 0x0d) and f69 (u16 + u8 -> code 0x17), both
+     gated on config byte 6 (FUN_000ccba8). Part = RN_Radio INFERRED (WinCE Tuner.exe is the
+     RN_Radio client; preset/tune meaning INFERRED; inside 0x3f a 16-bit value 0x2242 is
+     remapped to 0x2247 = 87.70 -> 87.75 MHz in 10 kHz units).
+   * Session protocol to the peer: frames "A5 A5 seq dir <ROM template len-5 bytes> sum",
+     templates [len16][cmd16]... cmds 0x82/0x45/0x47/0x4b/0x4d/0x41(lists of triples/pairs);
+     replies read back as a 13-byte header + 64-byte chunks into a 40-byte reply buffer;
+     states '8'..'R', '#'(0x23) = reply/complete, 0x1c = timeout from timer task 0x08.
+   * Transport: tuner_link_xfer -> RtosMsg dest 0x35 -> link35_* -> csib_fda0_engine ->
+     serial_hal ch2 -> CSIB @0xFFFFFDA0. Descriptor type 4/tag 0x2e = write, type 1/tag 0x2f
+     = read (command-then-read-back clocked link = an internal module, peer = tuner).
+
+C. THE DISPLAY (iMID) PATH, corrected:
+   RN_ExtDisp_* text (Phase3: iPod f5 -> code 0x2e, BTA f5 -> 0x23, ...) -> task 0x0b GADISP
+   -> gadisp_post/gadisp_post_cb (0x39678/0x39710) -> task 0x1d (task1d_display_link)
+   [MEASURED: 40+ call sites, 20-byte records from 6 line buffers 0x03fe4104..0x03fe4234,
+   plus short commands with completion callbacks] -> disp_link_process (0xa927c, 38-byte TX
+   slots @0x03ffd240) -> disp_frame_build (0xa7f60: own addr 0x100, dest 0x1ff broadcast or
+   0x100+n, length, checksum seed 0x8f = IEBus-style 12-bit addressing) -> disp_csib_xfer_*
+   (0xa74d8/0xa75bc/0xa773c/0xa7910) -> serial_hal ch3 -> CSIB @0xFFFFFDB0.
+   Grade: every hop MEASURED except disp_link_process -> disp_csib_xfer_* (same module, not
+   yet a traced edge) and "CSIB @FDB0 = the IEBus/GA-Net controller" (INFERRED from the
+   12-bit master/broadcast addressing; consistent with the uPD6708-class CSI interface).
+
+D. CORRECTION to ROUND 1 / artwork ROUNDs 5-8: task 0x35 + csib_fda0_engine is NOT the
+   GA-Net TX engine. ROUND 5 conflated HAL channel 2 with the 0xFDB0 block (FDB0 is ch3).
+   Task 0x35 carries the tuner session (0x3f), task 0x40's short frames and 0x1b. The
+   ganet* names were renamed link*/tuner* accordingly. Anything concluded about artwork from
+   "posters to task 0x35" must be re-done against GADISP -> task 0x1d.
+
+E. Task roles now: 0x04 clock, 0x0a MiconMsg/Resona RX router, 0x0b GADISP (display state
+   machine), 0x0e B-CAN service, 0x1d display transport (CSIB FDB0), 0x1f generic service
+   (code 6, 12-byte payload, own table @0x1f750), 0x35 module link (CSIB FDA0), 0x3f tuner,
+   0x40 link router (dest 0x1a or 0x35 by config).  StateTables now also matches the
+   "switchdataD" jump-table form (28 task tables).
+
+NEXT: artwork/text frame content = read task1d_display_link + disp_frame_build +
+disp_link_process in the dump (the frame header/payload layout is right there), and find how
+MiconMsg group 0x27 (USB artwork) reaches GADISP/0x1d.

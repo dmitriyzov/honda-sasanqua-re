@@ -405,3 +405,15 @@ Posts to the GA-Net TX task (dest 0x35), all code 0x3 "send frame", come from on
 NEXT for artwork/text: resolve the 48 wrapper sites whose dest is a stack-spilled param
 (PosterMap shows dest=LD(0x10)), and decompile task 0x3f's producers to see what text/
 image buffers they ship. The artwork frame-content question is now a static question again.
+
+================================================================================
+ROUND 9 (2026-12-09): ROUNDs 5-8 followed the WRONG serial engine - correction
+================================================================================
+FUN_000a5378 ("CSIB ch2 engine", "GA-Net TX candidate") drives serial_hal channel 2 =
+CSIB @0xFFFFFDA0, not 0xFDB0 (that is channel 3). Its task (0x35) carries the radio-tuner
+session protocol (task 0x3f) and task 0x40/0x1b frames. The iMID display path is GADISP
+(task 0x0b) -> task 0x1d -> disp_frame_build (IEBus-style 0x100/0x1ff addressing) ->
+serial_hal ch3 -> CSIB @0xFFFFFDB0. So ROUND 5's "GA-Net TX engine identified" and ROUND 7's
+"full GA-Net TX path" describe the tuner/module link. The MiconMsg 0x27 -> sub-CPU leg
+(ROUNDs 1-4) is unaffected. Re-trace artwork from GADISP/task 0x1d. Details:
+SubCPU-RTOS-Dispatch-Map.txt ROUND 2.

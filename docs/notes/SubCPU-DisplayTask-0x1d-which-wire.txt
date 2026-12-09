@@ -183,7 +183,9 @@ from the r6 immediate), FindCTBP (ldsr scan - Ghidra's V850 doesn't model CTBP).
     Decompiled every outer-switch case (MEASURED from the image):
       ch 1  -> CSIB-style clocked serial @ 0xFFFFFD90 (data FD90, CTL0 FD92,
                mode FD94, status FD96, flags FD9A). NOT an async UART.
-      ch 2  -> FALLS THROUGH to ch 3 (shares its body).
+      ch 2  -> [CORRECTED 2026-12-09: NOT a fall-through. serial_hal dispatches via pointer
+               table 0x1b154; ch2 has its own handler 0x8cd8c driving CSIB @0xFFFFFDA0.
+               See SubCPU-RTOS-Dispatch-Map.txt ROUND 2.]
       ch 3  -> CSIB-style clocked serial @ 0xFFFFFDB0 (data FDB0.. stride 0x20).
       ch 6  -> UARTA0 @ 0xFFFFFA00. CTL0=0xf2 => 8N1. CTL1=3, CTL2=0xcf.
       ch 7  -> UARTA1 @ 0xFFFFFA10. CTL0 = 0x1e|0xc0 => 8E1, OR 0x12 => 8N1
