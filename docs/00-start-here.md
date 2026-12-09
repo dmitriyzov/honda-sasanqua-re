@@ -65,7 +65,7 @@ See the open items at the end of each document. The honest summary:
 - No GA-Net traffic has been captured yet. The firmware side is read: frames leave through
   the V850's on-chip IEBus controller, and the message layout, checksum and text frames are
   in [notes/SubCPU-DisplayTask-0x1d-which-wire.txt](notes/SubCPU-DisplayTask-0x1d-which-wire.txt).
-  Still open: which field number is title/artist/album, the text encoding, the iMID's address.
+  Still open: which iPod field ID (`0xB8`–`0xBF`) is title/artist/album, the text encoding, the iMID's address.
 - Whether `disc_write_image` skips a section whose content already matches was not
   exhaustively decompiled. Assume every listed section is rewritten.
 - `loading_kflg` / `loading_kflg_update` are not fully traced.

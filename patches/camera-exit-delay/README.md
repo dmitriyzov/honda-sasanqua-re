@@ -47,7 +47,8 @@ Full build record, including every header byte that changes:
 
 ## ⚠ Known issue: the stale timer
 
-**Do not go straight to 5–7 s.** `RearDeley`'s `onExit` is the bare `rts` at `0x11014`, so
+**The 5 s test package is for a deliberate, stationary test — not for driving** until the
+fix below exists. `RearDeley`'s `onExit` is the bare `rts` at `0x11014`, so
 nothing cancels a running timer when the state is left, and `vt30` calls
 `changeState(14, force=1)`, which bypasses the same-state early-out.
 
@@ -65,7 +66,10 @@ Stationary, somewhere safe:
 1. **Hold R for ~10 s.** Does the picture stay live, or go black part-way? Answers whether
    the sub-CPU cuts `CAMERA_VCC` on its own timer.
 2. **R → D.** Expect the hold, then a clean exit.
-3. **R → D → back to R within ~1 s, then stay in R.** If the camera drops a couple of
-   seconds later while still in reverse, the stale-timer bug is confirmed.
+3. **R → D → back to R within ~1 s, then stay in R.** If the camera drops up to ~5 s
+   later while still in reverse, the stale-timer bug is confirmed.
+
+Test package: `SwUpdate-cam5120-v014F.mef` (5120 ms; build record in
+[BUILD-NOTES.txt](BUILD-NOTES.txt)). Rollback: `SwUpdate-STOCK-rollback-v0150.mef`.
 
 Read [../../docs/11-safety-and-recovery.md](../../docs/11-safety-and-recovery.md) first.

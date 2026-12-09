@@ -121,3 +121,21 @@ repo tools alone (verified 2026-11-18) --
 
 NOTE the header checksum is a useful sanity check: bumping three characters each
 by +1 moved it by exactly 3 (0xfffeb9c2 -> 0xfffeb9bf).
+
+================================================================================
+2026-12-09 — 5 s TEST BUILD (owner's choice: 2 s is too short to judge)
+================================================================================
+SwUpdate-cam5120-v014F.mef
+  sha256 5d60032a7ecb8c188aa32149268eca4ab28bed82a5a81d99e681e7e4c1397063
+  210,535,935 bytes   VER=014F / 1.E201.59   sections NAVI, SSI, DATA x3 (SYS + LDA dropped)
+  Pipeline: camera_exitdelay_patch --ms 5120 -> bump 014F -> drop SYS_INF LDA_INF ->
+            repack -> sync -> repack (all --verify checks pass)
+  142 bytes differ from stock; only TWO in payload:
+    0x0323ac40  4b -> 14   mov #75,r5 -> mov #20,r5
+    0x0323ac48  08 -> 18   shll2 r5   -> shll8 r5     = 20 * 256 = 5120 ms
+  raw: `0f 89 23 d3 14 e5 00 e6 83 64 32 63 18 45`
+  Versus SwUpdate-cam2048-v014F.mef: only 0x0323ac40 (08 -> 14) plus the checksums it
+  moves (header @0x00, NAVI binary @0x414, NAVI ASCII @0x73b-0x73c).
+  Rollback stays SwUpdate-STOCK-rollback-v0150.mef (0150 > 014F).
+  HAZARD at 5 s: the stale timer (above). R -> D -> R inside 5 s drops the camera while
+  still in reverse. Test stationary only; build the onExit fix before driving with it.

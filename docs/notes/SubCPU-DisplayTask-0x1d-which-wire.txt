@@ -73,8 +73,11 @@ TEXT FRAMES (class 0x60; ganet_text_sender 0xacf70, MEASURED)
   Sent to every device record that lists a display logical device (0x01, 0x11, 0x21, 0x31,
   0x41, 0x51, 0x61), one frame each. L = 25 (24 data + checksum):
     [0] 0x60 (0x68)   [1] page code   [2] logical device   [3] 0
-    [4..6] three bytes copied from the source's 20-byte line record
-    [7] field | chunk<<4   (chunk 0 = bytes 0-15 of the string, chunk 1 = bytes 16-31)
+    [4..6] the line record's first three bytes:
+           [4] screen/source byte (one value written to every record), [5] FIELD ID,
+           [6] 0x00 (0xF0 in the radio's 0x80 family)
+    [7] record byte 3 (0 as initialised) | chunk<<4  (chunk 0 = string bytes 0-15,
+        chunk 1 = bytes 16-31)
     [8..23] 16 text bytes: pre-filled 0xFF, then up to 16 bytes of the string; all 0x00
             when the record has no string. So a field is at most 32 bytes in two frames.
   The text encoding is OPEN (a capture will show it).
@@ -89,7 +92,27 @@ TEXT FRAMES (class 0x60; ganet_text_sender 0xacf70, MEASURED)
   6 -> 0x12, 7 -> 0x14, 8 -> 0x16, 9 -> 0x1b, 10 -> 0x1d) and posts each line record twice:
   field|0x00 and field|0x10. Line records: 0x03fe4104..0x03fe4234 (0x4c apart), 0x03fe4280,
   0x03fe428c, 0x03fe4298, 0x03fe42b0, 0x03fe72a0, 0x03fe72ec.
-  OPEN: which field number is title / artist / album.
+  FIELD IDs (byte 5), MEASURED from the record initialisers (FUN_000f4020, FUN_0003f420):
+    iPod (source kind 7, page 0x22) - FUN_000f3c6c:
+       record     field ID   sub-CPU asks main CPU   main-CPU iPod mask / cache slot
+       0x03fe4104   0xB8        0x2e, n=2            0x004  cache +0x134
+       0x03fe419c   0xB9        0x2e, n=3            0x008  cache +0x130
+       0x03fe4150   0xBA        0x2e, n=4            0x010  cache +0x12c
+       0x03fe41e8   0xBF        0x2e, n=8            0x100  cache +0x160
+       0x03fe4234   0xBD        0x2e, n=1            0x002  cache +0x138
+       0x03fe72a0   0xBE        0x2e, n=6            0x040  cache +0x13c
+       (n=7 = mask 0x080, the six-number time block, goes through the non-text callback
+        path - which is what makes "n = mask bit number" credible; INFERRED.)
+       Records are registered in the order 4104, 419c, 4150, 41e8 (+4234, +72a0 when
+       enabled), FUN_000f847c - plausibly the on-screen line order (INFERRED).
+    USB / audio file (kind 6, page 0x12): 4104 0xCA, 419c 0xCB, 4150 0xCC, 41e8 0xC9,
+       4234 0xC8.
+    Radio-side families (kind 4): 0x70-0x74 or 0x80-0x84 (byte 6 = 0xF0) on the same records.
+  OPEN: which iPod cache slot (so which field ID) is title / artist / album. Player's
+  iPod track struct carries five strings (Title, Album, Artist, Genre, Composer per the
+  NEventWatcher response) but the slot order is not traced. The first GA-Net capture of a
+  known iPod track answers it directly: the title string arrives under one of 0xB8/0xB9/
+  0xBA/0xBD/0xBE/0xBF. E2 needs the same answer (it fills those cache slots).
 
 DEVICES (MEASURED structure, contents filled at run time)
   Device records, 16 bytes @0x03ffd6c4, count @0x03ffd761: [0] unit address low byte
@@ -105,7 +128,8 @@ WHAT A FIRST CAPTURE SHOULD SHOW (prediction to check against)
   * Master 0x100, control 0xF, messages up to 31 data bytes (split into 16-byte frames if
     the bus is mode 0), last message byte = the checksum above.
   * On a track change with a source on screen: a burst of 25-byte messages starting 0x60
-    (or 0x68), page 0x22 for iPod, two messages per text field (byte 7 = f and 0x10|f).
+    (or 0x68), page 0x22 for iPod, field ID in byte 5 (0xB8/0xB9/0xBA/0xBF ... for iPod),
+    two messages per field (byte 7 = 0x0? then 0x1?).
   * Short replies {0x80, ck} and periodic class-0x10 polls to each logical device.
   * The iMID's own frames back to 0x100 (its unit address = the n in 0x100+n).
 
@@ -155,7 +179,7 @@ HARDWARE CONSEQUENCES
     message that spans frames before checking the checksum.
 
 OPEN
-  * Field numbers for title/artist/album; text encoding; the iMID's unit address and
+  * Which iPod field ID is title/artist/album; text encoding; the iMID's unit address and
     logical devices (all visible in one capture).
   * IEBus mode on this car (PSR 0x80 / F348 0x13 meanings, or the bit period on a capture),
     and exactly how a multi-frame message's length fields look on the wire.

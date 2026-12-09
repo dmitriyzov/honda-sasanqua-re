@@ -286,7 +286,7 @@ firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c (query with rg).
    way - OPEN.
 
 7. OPEN / NEXT
-   * GA-Net message catalog: field numbers for title/artist/album and the text encoding
+   * GA-Net message catalog: which iPod field ID (0xB8-0xBF) is title/artist/album and the text encoding
      (layout in SubCPU-DisplayTask-0x1d-which-wire.txt; a capture settles the rest).
    * How MiconMsg groups missing from the routing table (0x27 artwork) reach the sub-CPU.
    * PosterMap: 48 sites take dest from a stack-spilled parameter (dest=LD(0x10)); resolve

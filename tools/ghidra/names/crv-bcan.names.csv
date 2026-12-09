@@ -101,3 +101,9 @@ fn,0x000afdb4,ganet_frame_alloc,,claim the TX frame: dest = unit addr of the dev
 fn,0x000ad738,ganet_dev_lookup,,find device records (16 B @0x03ffd6c4) that list a logical device
 fn,0x000b0104,task1d_from_gadisp,,GADISP code -> GA-Net page code (0x0a->04, 0x10->0b, 0x12->12, 0x14/0x1b->22, 0x16/0x1d->23, ...) into the 12-byte request ring @0x03ffd7f0
 fn,0x000a719c,csib_fdb0_engine,,task 0x35 module: CSIB FDB0 device-link request dispatcher
+fn,0x0003e630,gadisp_post_lines,,per source kind: post each line record to task 0x1d (GADISP code 0x0a/0x10/0x12/0x14/0x16/0x1b/0x1d) and request missing lines from the main CPU
+fn,0x0003f420,radio_line_records_init,,init line records with field IDs 0x70-0x74 / 0x80-0x84 (kind 4)
+fn,0x000f4020,ipod_usb_line_records_init,,init line records: iPod field IDs 0xB8 0xB9 0xBA 0xBD 0xBE 0xBF, USB 0xC8-0xCC
+fn,0x000f3c6c,ipod_usb_screen_init,,picks iPod (kind 7) or USB (kind 6) field-ID set
+fn,0x000f847c,ipod_lines_reset,,clear iPod line buffers; registers lines 4104,419c,4150,41e8 (+4234,+72a0)
+fn,0x000f9394,gadisp_request_field,,ask the main CPU for one field: post to task 0x0a code 0x8b with field index n (iPod: n = mask bit)

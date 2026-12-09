@@ -33,7 +33,7 @@ hands display requests to the GA-Net link task (`0x1d`), which sends them throug
 Track text goes as class-`0x60` messages, 16 bytes of a field per message, page = source
 (`0x22` iPod). B-CAN was measured to carry no track text
 ([notes/BCAN-RESULT-no-text-on-bcan.txt](notes/BCAN-RESULT-no-text-on-bcan.txt)).
-No GA-Net traffic has been captured on this car yet; the capture fills in field numbers,
+No GA-Net traffic has been captured on this car yet; the capture shows which field ID is title, artist and album,
 text encoding and the iMID's address.
 See [notes/SubCPU-DisplayTask-0x1d-which-wire.txt](notes/SubCPU-DisplayTask-0x1d-which-wire.txt).
 
