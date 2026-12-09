@@ -98,10 +98,8 @@ Mac. It is also the part the ESP32 bridge needs.
   physical layer ALWAYS needs an external transceiver, so the same SN65HVD230 is a
   required bridge component. For the bridge use TWAI_MODE_LISTEN_ONLY: it sends
   neither ACKs nor error frames, so a read-only bridge physically cannot disturb the
-  car's bus. CAVEAT: that reuse is CONDITIONAL on this investigation succeeding. If
-  the crib hunt finds no text on B_CAN, the bridge takes its metadata from the
-  patched HU by another path and needs no CAN hardware at all. Buy the transceiver
-  for the capture; the bridge reuse is a bonus, not the justification.
+  car's bus. The crib hunt found no text on B_CAN, so the bridge needs CAN hardware
+  only if it takes its time source from the HU's clock message 0x16F97D54.
 
 FIX (c): USB-CAN dongle straight into the Mac -- RULED OUT on this machine.
   The owner's Mac is an M4 Pro (Apple Silicon). CANable-class dongles have no

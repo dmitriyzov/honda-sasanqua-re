@@ -59,9 +59,9 @@ which changes the shape of the problem.
 
 See the open items at the end of each document. The honest summary:
 
-- `BACK_LT` → `CAMERA_VCC` on the V850 is **not traced**. Both ends are located; the wire
-  between them is not. (The decompile problems that used to block it are fixed; see
-  [05-subcpu-v850.md](05-subcpu-v850.md).)
+- Whether the sub-CPU cuts camera power (`CAMERA_VCC`) when reverse ends is not known. It
+  only matters for a longer exit delay, and the 2 s test flash (or a meter on `CAMERA_VCC`)
+  answers it directly; see [08-camera.md](08-camera.md).
 - No GA-Net traffic has been captured yet. The firmware side is read: frames leave through
   the V850's on-chip IEBus controller, and the message layout, checksum and text frames are
   in [notes/SubCPU-DisplayTask-0x1d-which-wire.txt](notes/SubCPU-DisplayTask-0x1d-which-wire.txt).

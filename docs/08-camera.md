@@ -69,6 +69,10 @@ reachable only from `UIDisplay_PanelDrawControl` vt16/17/18, which that path nev
 
 ## Open
 
-`BACK_LT` → `CAMERA_VCC` on the V850 is **not traced**. Both ends are located — camera
-messages are group `0x11` in the RX routing table, and `FUN_ram_00088ca6` drives the pins —
-but the wire between them is not. Blocked on `callt` prologues hiding function starts.
+Whether the sub-CPU cuts `CAMERA_VCC` when `BACK_LT` drops. If it does, a longer hold shows
+a dead picture after the first moments. The cheapest answer is the 2048 ms test package
+(`patches/camera-exit-delay/`): if the picture stays live for ~2 s after leaving reverse,
+power is not cut. A meter on `CAMERA_VCC` while shifting out of R answers it without
+flashing. A static trace on the V850 is possible (the decompile is fixed; camera messages
+are group `0x11` in the routing table, `gpio_set_pin` `0x88ca6` drives the pins —
+[notes/Camera-SubCPU-Trace.txt](notes/Camera-SubCPU-Trace.txt)) but is not needed first.

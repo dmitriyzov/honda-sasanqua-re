@@ -129,17 +129,16 @@ Connector A (32P) has two documented variants:
 So: DISPLAY-AUDIO HU <-> 15+ iMID speaks GA-NET.
     NORMAL-AUDIO  HU <-> iMID speaks DUET.
 That is exactly this car's problem in one line: a display-audio (CarPlay) HU wired to
-a 2012-14 DUET-only iMID. The HU is talking GA-Net at a display that cannot listen on
-it. It also independently corroborates the firmware string-search finding that this HU
+a 2012-14 DUET iMID. The HU sends its now-playing over GA-Net, and the old iMID (which
+has GA-Net pins) shows none of it. It also independently corroborates the firmware string-search finding that this HU
 has ZERO DUET support -- its iMID variant has no DUET pins to drive.
 
 WHY THIS IS GOOD NEWS FOR THE BRIDGE
 -------------------------------------
 If GA-Net carries the text, an ESP32 bridge can read GA-Net and write DUET and get
-CD/iPod/USB now-playing onto the installed old iMID WITHOUT any firmware patch. That
-is precisely "stage 1" of the design in crv-carplay-imid-design. CarPlay would still
-need the patch (it emits no track metadata at all and likely shows only "Apps"), i.e.
-stage 2 is unchanged. The patch stops being a prerequisite and becomes a CarPlay-only
+CD/iPod/USB now-playing onto the installed old iMID WITHOUT any firmware patch. CarPlay
+still needs the patch (it emits no track metadata at all and shows only "Apps"; see
+DESIGN-Output-CarPlay-As-iPod.txt). The patch stops being a prerequisite and becomes a CarPlay-only
 enhancement.
 
 NEXT STEPS

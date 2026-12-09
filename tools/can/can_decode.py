@@ -3,9 +3,10 @@
 Decode a Saleae digital CSV capture of a Honda CAN line (B_CAN = 125 kbit/s)
 and hunt for Now-Playing text.
 
-Written for the CR-V head-unit B_CAN investigation: does the 2015-16 CarPlay HU
-emit CD/USB now-playing as text on B_CAN that a bridge could read off the wire
-(which would avoid a firmware patch)? This tool is the decoder for that question.
+Written for the CR-V head-unit B_CAN investigation, which it answered: the 2015-16
+CarPlay HU puts NO now-playing text on B_CAN (docs/notes/BCAN-RESULT-no-text-on-bcan.txt;
+the text goes over GA-Net). Still the decoder for any B_CAN question, e.g. the HU's
+clock message 0x16F97D54 (tools/can/hu_time_16f97d54.py).
 
 PHYSICAL LAYER / WIRING
   B_CAN is 125 kbit/s => 8.0 us per bit. The decoder assumes a SINGLE-ENDED probe

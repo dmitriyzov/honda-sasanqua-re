@@ -21,11 +21,12 @@ trying to do, not by what we happened to look at.
 | `SwUpdate.mef` package format | **Solved.** Header, both tables of contents, all four checksums |
 | Update process / version gating | **Solved.** Two gates — the `Diag.exe` prompt rejects a same-version package (`AppVersion SameError`), so bump `VER` to deploy (`tools/mef/mef_bump_version.py`); the `LoadingApp.exe` installer has no version check. [docs/14-update-detection.md](docs/14-update-detection.md) |
 | Dropping sections from a package | **Verified.** Absent keys are zeroed, not errors |
-| Backup-camera exit delay | **Located.** 300 ms literal, patched and verified; on-car behaviour confirmed |
-| Micon (main↔sub-CPU) message IDs | **Mapped.** 21 camera messages by wire ID |
-| V850 sub-CPU image layout | **Partly mapped.** RX/TX tables found; `callt` prologues still obstruct xrefs |
-| `BACK_LT` → `CAMERA_VCC` trace | **Open.** Both ends located, wire between them not traced |
-| CarPlay now-playing → this HU's B_CAN output | The HU already emits now-playing on B_CAN; CarPlay is made to appear there as "iPod" via a 2-byte sub-CPU patch — [docs/07-resona-extdisp.md](docs/07-resona-extdisp.md) |
+| Backup-camera exit delay | **Located; not yet tested on the car.** The 300 ms is a code literal; a 2-byte patch is built and verified against the image (a 2048 ms test package exists) but has not been flashed. A stale-timer fix is needed before 5–7 s — [docs/08-camera.md](docs/08-camera.md) |
+| Micon (main↔sub-CPU) message IDs | **Mapped.** Wire IDs, the Request/Info/Result numbering and the sub-CPU's routing table (141 routes, 25 groups) — [docs/06-micon-protocol.md](docs/06-micon-protocol.md) |
+| V850 sub-CPU image | **Mapped and reproducible.** RTOS tasks, dispatch and state tables, `callt` glue fixed; one-command Ghidra rebuild — [docs/05-subcpu-v850.md](docs/05-subcpu-v850.md) |
+| Now-playing output to an iMID | **Read from firmware, not yet captured.** The sub-CPU sends track text over **GA-Net** through its on-chip IEBus controller (message layout and checksum known); B_CAN carries no track text (measured) — [docs/07-resona-extdisp.md](docs/07-resona-extdisp.md) |
+| CarPlay now-playing | CarPlay hands the sub-CPU no track text. Plan: report CarPlay as **iPod** so its metadata uses the iPod path (E1 patch authored, E2 specified, nothing flashed) — [docs/notes/DESIGN-Output-CarPlay-As-iPod.txt](docs/notes/DESIGN-Output-CarPlay-As-iPod.txt) |
+| HU clock → cluster | **Decoded.** B-CAN `0x16F97D54` from sub-CPU task `0x04` — [tools/can/hu_time_16f97d54.py](tools/can/hu_time_16f97d54.py) |
 | DUET / 2012–14 iMID / stock-radio work | **Moved to the sibling repo** [honda-imid-duet-re](https://github.com/dmitriyzov/honda-imid-duet-re) — the DUET now-playing protocol is decoded there. This HU has zero DUET support of its own |
 
 ## Hardware
@@ -64,5 +65,5 @@ This repo covers the update-package and firmware-internals side and tries not to
 
 - **[honda-imid-duet-re](https://github.com/dmitriyzov/honda-imid-duet-re)** — the DUET
   link, the 2012–14 iMID (JCI SH7761 / QNX), and the stock 39100-T0A radio. The
-  CarPlay→iMID bridge forwards this HU's B_CAN now-playing onto DUET; the two repos meet
-  at that one seam.
+  CarPlay→iMID bridge reads this HU's GA-Net now-playing and writes it onto DUET; the two
+  repos meet at that one seam.

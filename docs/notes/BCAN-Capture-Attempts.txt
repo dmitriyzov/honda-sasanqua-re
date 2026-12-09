@@ -1,10 +1,8 @@
 B_CAN sniffing of the 2015-16 CarPlay HU -- capture attempts + the rig problem
 ==============================================================================
-2026-11-25. Goal: find out whether the new HU emits CD/USB now-playing as TEXT on
-B_CAN that a bridge could read straight off the wire -- which would let the ESP32
-read track info externally and AVOID patching HU firmware. (The decided fallback is
-still the firmware patch that reports CarPlay as CD/USB; see the DUET metadata-source
-memory + crv-carplay-imid-design. This note is the "can we skip the patch?" probe.)
+The question these captures were for is ANSWERED: the HU puts no now-playing text on
+B_CAN (BCAN-RESULT-no-text-on-bcan.txt, captured with the CANable + Pi rig). This note
+keeps the two rig failures and why they happened, so they are not repeated.
 
 Decoder: tools/can/can_decode.py (written today; B_CAN = 125 kbit/s = 8 us/bit;
 de-glitch -> run-length bits -> de-stuff -> CRC-15 poly 0x4599; 29-bit extended IDs).
@@ -58,15 +56,7 @@ PHYSICAL-LAYER DISCIPLINE (per the project's hard-won rule): before the next cap
 meter CAN_H and CAN_L to chassis with the car on -- both should idle ~2.5V. If either
 reads ~0V or ~12V, fix that first.
 
-NEXT: re-capture in-car through a transceiver/dongle, CD playing, through eject /
-insert / track-change; then can_decode.py --ascii to look for the track text and
-whether any ID's payload changes with the track. Only then can we answer "is CD
-now-playing on external B_CAN?" -- attempts 1 and 2 cannot.
-
-UPDATE 2026-11-25 (later the same day)
---------------------------------------
-Both failures were independently re-verified from the raw CSVs, and a ZERO-COST rig
-fix was found that the fix list above missed: a 3:1 resistive divider (10k + 33k) on
+Both failures were re-verified from the raw CSVs. A ZERO-COST rig fix also exists: a 3:1 resistive divider (10k + 33k) on
 CAN_L shifts the signal down into the clone analyzer's fixed threshold window with
 >=0.25 V margin on both sides for any Vth in 1.4-1.65 V. No parts to order.
 See BCAN-Rig-and-Method.txt for the divider design, the metering checklist, the
