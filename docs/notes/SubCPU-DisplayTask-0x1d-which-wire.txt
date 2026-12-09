@@ -1,339 +1,94 @@
-Sub-CPU display task 0x1d: which physical wire reaches the iMID?
-===============================================================
-2026-12-05 (Claude). Static analysis only; no firmware modified.
-Image: analysis/MEF_sections/SYS_INF_subcpu.bin  (V850:LE:32:default, VA = file
-offset + 0x14d00). Ghidra project: crv-bcan. RUN HEADLESS this session with
-ghidra_12.1.3 (~/Downloads) + Temurin JDK; scripts in firmware/GhidraScripts/
-(Probe, SfrScan, SfrByFunc, FindImm, Callers, Chain, FindCalltBase - all new).
-Builds on SubCPU-Phase3.txt and BCAN-RESULT-no-text-on-bcan.txt.
+Sub-CPU display output: which wire reaches the iMID, and the sub-CPU peripheral map
+==================================================================================
+Current state as of 2026-12-09. Static analysis of analysis/MEF_sections/SYS_INF_subcpu.bin
+(V850:LE:32:default, VA = file offset + 0x14d00, Ghidra project crv-bcan). Task model,
+names and the display path in detail: SubCPU-RTOS-Dispatch-Map.txt. GA-Net capture
+hand-off: honda-imid-duet-re/docs/notes/GA-Net-HANDOFF.txt and reference/ga-net.md.
 
-GA-Net hand-off (capture steps + resume state + decision tree) lives in the iMID
-repo: honda-imid-duet-re/docs/notes/GA-Net-HANDOFF.txt . RE scripts are committed
-at honda-sasanqua-re/tools/ghidra/ . This note is the detailed firmware trace.
+ANSWER
+  The WinCE side is bus-agnostic: it hands now-playing text to GADISP on the sub-CPU, which
+  alone drives the iMID wire. The sub-CPU sends display frames as:
+    GADISP (task 0x0b) -> task 0x1d -> disp_frame_build -> serial_hal ch3 -> CSIB @0xFFFFFDB0
+  disp_frame_build writes own address 0x100 and destination 0x1ff (broadcast) or 0x100+n:
+  12-bit IEBus-style addressing. So the iMID text wire is GA-Net (IEBus), driven through a
+  clocked-serial interface - consistent with an external uPD6708-class IEBus controller.
+  Grade: path MEASURED except the last same-module hop into the ch3 helpers; "CSIB @FDB0 =
+  the IEBus controller" INFERRED from the addressing.
 
-THE QUESTION
-  The WinCE side is bus-agnostic: it hands now-playing text to GADISP on the
-  V850 sub-CPU, which alone drives the iMID wire. Answer "GA-Net or B-CAN?" from
-  the sub-CPU image. Prior session traced display frames to "task 0x1d" and
-  GUESSED B-CAN; the B-CAN bus capture then found NO text, falsifying that guess.
+NOT CAN / B-CAN (MEASURED, independent of the bus capture)
+  The display/meter subsystem (0x39xxx formatter + the per-source screen builders) makes no
+  reference to the CAN controller (0x03FEC000/600) and no call into the CAN driver (0x90xxx).
+  This agrees with the B-CAN capture (BCAN-RESULT-no-text-on-bcan.txt) and the iMID pinout.
 
-METHOD NOTE (reusable)
-  callt in this image is PURELY CA850 compiler glue - function prologue/epilogue
-  (register save + frame setup / restore + return), NOT service dispatch. PROVEN
-  in ROUND 3: 4636 callt sites, 58 distinct indices, and the index histogram is
-  paired save/restore (idx N count ~= idx N+0x1e count: 0x00:568/0x1e:565,
-  0x01:873/0x1f:862, 0x02:250/0x20:250, ...). So the decompiler's indirect
-  "(*(code*)(CTBP+..))()" calls are just the inlined prolog/epilog and DON'T lead
-  anywhere. The earlier "callt service dispatch" framing was WRONG. Every REAL
-  peripheral access is a direct load/store; the indirection that hides driver
-  callers is a FUNCTION-POINTER / RTOS-mailbox dispatch, not callt. Decisive map
-  is still "which function directly touches which SFR" (SfrScan/SfrByFunc).
+DISPLAY SUBSYSTEM STRUCTURE (MEASURED)
+  * Dispatcher by AV source id: FUN_0003981c switches on pcVar5[6] and routes to per-source
+    screen builders:
+       0xf0-0xf4 (CarPlay/projection)   -> FUN_00113bf2 / FUN_000f938c
+       0x75/0x73/0x70-0x74 (iPod/USB)   -> FUN_00045f48 / FUN_000f3674 (and FUN_000f4c90)
+       0x39 (BTA)                        -> FUN_000f3674 / FUN_000f1b4a
+       0x45, 0xa0-0xa6, 0xc9-0xcc ...    -> FUN_000f938c / FUN_00113bf2
+    (ids = AV source ids, reference/AV-AudioSource-ID-Table.txt).
+  * Builders emit a compact 3-byte display protocol {code, data, group} decoded in
+    FUN_0003a03c (source->code: 0x22 iPod, 0x23 BTA, 0x34 CarPlay, ...; group mostly 0x07,
+    some 0x06/0x01), queued in a ring at gp-0x6ecc (0x03FF1240; head gp-0x14065, tail
+    gp-0x14064, de-duplicated). This is a display protocol, not CAN frame construction.
 
-PERIPHERAL MAP (direct SFR accesses; MEASURED from the image)
-  * CAN (Renesas FCAN macro): channel 0 at 0x03FEC000, channel 1 at 0x03FEC600
-    (identical register blocks 0x600 apart). Driven ONLY by a self-contained
-    module FUN_ram_00090ab6.. (0x90000-0x91fff): classic CAN init - bit-timing
-    word 0x330a, init/clear bits 0x10/0x20, mailbox regs at +0x40.. . Two CAN
-    channels = B-CAN + F-CAN. The CAN functions are reached only through their own
-    callt/trampoline service wrappers (thunk_FUN_ram_00090b0e ..), i.e. a CAN
-    service task; NO direct call from the display code below.
-  * Core SFRs / serial / ports / timers: 0xFFFFFxxx pages (f000,f100,f300,f400,
-    fa00,fc00,fd00..). The GA-Net/IEBus TX port is one of these serial channels
-    (NOT yet pinned - see OPEN).
+PERIPHERAL MAP (MEASURED, direct register accesses)
+  * CAN (Renesas FCAN): ch0 @0x03FEC000, ch1 @0x03FEC600 (bit timing 0x330a, mailboxes at
+    +0x40..). Driver module 0x90000-0x91fff; two channels = B-CAN + F-CAN.
+  * GPIO ports 0xFFFFF000 / 0xFFFFF400 pages (gpio_set_pin @0x88ca6, pin-indexed).
+  * Timers 0xFFFFFD00/D10/D20/D30.
+  * serial_hal @0x8c344: jmp [serial_hal_table 0x1b154 + ch*4]; args (channel, op, arg,
+    databyte). ops: 0/1 init+configure, 7/9 send data byte, 0x10 send command byte, 0xb read
+    byte, 0xc/d/e interrupt enable/clear, 0x18 read status.
+      ch1  CSIB @0xFFFFFD90 (data FD90, CTL0 FD92, mode FD94, status FD96, flags FD9A)
+      ch2  CSIB @0xFFFFFDA0 - module link: task 0x35, radio-tuner session (task 0x3f)
+      ch3  CSIB @0xFFFFFDB0 - display link: task 0x1d (GA-Net controller, INFERRED)
+      ch6  UARTA0 @0xFFFFFA00  CTL0 0xf2 = 8N1, CTL1 3, CTL2 0xcf
+      ch7  UARTA1 @0xFFFFFA10  8E1 {CTL0 0x1e|0xc0, CTL1 3, CTL2 0xcf} or 8N1 {0x12,1,0x8a},
+           chosen at init by config item 8 (below). TX FA17, RX FA16.
+      ch8  UARTA2 @0xFFFFFA20  CTL0 0xfe = 8E1, CTL2 0x8a (~12x faster than ch7's 8E1)
+      ch9  UARTA3 @0xFFFFFA30  CTL0 0x12 = 8N1
+    Channels actually called: 1, 2, 3, 6, 8, 9, 0xa, 0xb, 0x11 (310 call sites; 2 sites pass
+    the channel from a variable). PITFALL: Ghidra's reconstructed switch in serial_hal shows
+    "case 2: break" and an older decompile suggested ch2 falls through to ch3 - both are
+    artifacts of the jump table; each channel has its own handler.
+  * A GPIO bit-bang routine FUN_0008dcca / 0008dd2e toggles port 0xFFFFF408 with timed
+    delays, gated by status 0xFFFFFD9x, and is called from the CSIB init. Purpose OPEN.
 
-THE DISPLAY / METER SUBSYSTEM (the now-playing path) - MEASURED structure
-  Central dispatcher FUN_ram_0003981c takes each queued display message and
-  switches on the SOURCE ID byte, routing to a per-source screen builder:
-     source id (pcVar5[6])            -> builder
-     0xf0-0xf4 (CarPlay/projection)   -> FUN_00113bf2 / FUN_000f938c
-     0x75/0x73/0x70-0x74 (iPod/USB)   -> FUN_00045f48 / FUN_000f3674
-     0x39 (BTA)                        -> FUN_000f3674 / FUN_000f1b4a
-     0x45,0xa0-0xa6,0xc9-0xcc ...      -> FUN_000f938c / FUN_00113bf2
-     (iPod/USB screen builder FUN_000f4c90 is in the same family)
-  These IDs are exactly the AV-source IDs (see reference/AV-AudioSource-ID-Table).
-  The builders assemble a COMPACT 3-byte display protocol {type in {1,6,7},
-  source-code, payload} (source codes 0x22=iPod, 0x23=BTA, 0x34=CarPlay - the
-  GADISP "meter source codes" from Phase3), queued in a ring at gp-0x6ecc
-  (producer uses head gp-0x14065, consumer uses tail gp-0x14064, de-duplicated).
-  This is a display protocol, NOT CAN frame construction (no 11/29-bit IDs, no DLC,
-  no mailbox writes).
+DUET-FORMAT OUTPUT (UARTA1) - present in the HAL, unused by this build (MEASURED)
+  UARTA1's 8E1 mode at the A0 divisor is the DUET async format (19200 8E1; crv-duet-decoded).
+  But no call site passes channel 7, and the A1 registers are touched only by the HAL's own
+  channel-7 handler and by the startup peripheral reset (FUN_00088194 zeroes every block). The display-audio iMID variant has its DUET pins "Not used". So
+  "make this HU speak DUET" would need a firmware patch (init A1 + route now-playing to it)
+  AND a physical pin that reaches the iMID - not a config flip.
+  Config reader: FUN_0006d156(cat, item) = byte[gp-0x5e98 + item*2 + (cat==1?0:1)]
+  (table @0x03FF2274, loaded from the HU's coding at startup). HAL ch7 init calls
+  FUN_0006d156(1,8): 1 -> 8E1, else -> 8N1 at a ~6x faster baud. Item 8 only matters if A1
+  is ever initialized; it is not a GA-Net-vs-DUET routing switch.
 
-DECISIVE FINDING
-  The entire display/meter subsystem (0x39xxx formatter + the 0xf.../0x4.../0x11...
-  per-source screen builders) makes NO reference to the CAN controller
-  (0x03FEC000/600) and NO call to the CAN driver (0x90xxx). CAN is a separate
-  service. Therefore the iMID now-playing/meter text is NOT emitted on CAN ->
-  NOT on B-CAN. This is an INDEPENDENT firmware line of evidence that agrees with
-  the B-CAN bus measurement (no text) and the iMID pinout (only GA-Net + B-CAN as
-  data buses). Net: the text wire is GA-Net. "probably B-CAN" from Phase3 is wrong.
+WHAT THE uPD6708 DATASHEET IMPLIES (honda-imid-duet-re/reference/ga-net.md)
+  * The uPD6708 is a protocol controller, not a transceiver: framing, parity, per-byte ACK
+    and arbitration happen in the chip. The host reaches it over a three-line clocked serial
+    (SCK, SO, SI, MSB first): command register + 4-byte TX FIFO, 20-byte RX FIFO, IRQ.
+    Host commands (CMR low nibble): 0000 INIT (own address + condition), 0001 SETSA (slave
+    address), 0010 MREQ1, 0011 MREQ2 (master request), 0100 ABORT, 0101 SETSD (slave data),
+    0110 GETSTA, 0111 SETREV. MREQ1 parameters: [broadcast + control bits][byte COUNT]
+    [data0][data1]; longer messages = MREQ1 then repeated MREQ2 (a feed loop).
+  * serial_hal's op 0x10 (command byte) vs op 9 (data byte) matches CMR vs FIFO, and
+    disp_frame_build's own address 0x100 matches INIT's own-address parameter.
+  * Consequence: if the HU uses a uPD6708-class controller, the IEBus bit framing is in the
+    chip, not in this image; static RE recovers the MESSAGE CATALOG (the payload handed to
+    MREQ1/MREQ2), which is what the project needs. Signature of a now-playing transmission:
+    SETSA then MREQ1 with control 0xF (write data) or 0xE (write command).
+  * Cheapest hardware confirmation: read the part markings near HU connector D (D1 GA BUS-,
+    D7 GA BUS+). A uPD6708, HA12240 or similar 16-pin NEC/Renesas part answers it.
+  * Numbers: mode 0 is ~163 us/bit; the datasheet's "approx. 3.9 Kbps" is the payload rate
+    at maximum frame size. GA-Net is slower than DUET (~488 B/s best case vs 1745 B/s).
 
-OPEN (honest limit - still INFERRED, not positively read)
-  I have not yet pinned the exact SFR that physically transmits the meter frames
-  (the GA-Net/IEBus serial channel in 0xFFFFFxxx) nor read its bit-rate/framing.
-  The screen builders post formatted frames onward through the message system to a
-  TX task; that task's serial register is the last link. So "GA-Net" remains an
-  elimination result (CAN is excluded; GA-Net is the only other candidate), now
-  backed by firmware architecture, but not a direct register read.
-
-ROUND 2 (2026-12-05, same session): hardware map + where the trace hits a wall
---------------------------------------------------------------------------------
-Full peripheral inventory from direct SFR access (Ghidra DAT_ram_ffffxxxx globals):
-  * CAN/FCAN: 0x03FEC000 (ch0) + 0x03FEC600 (ch1), driver 0x90xxx. [see above]
-  * GPIO ports: 0xFFFFF000 / 0xFFFFF400 pages (setPin driver FUN_00088ca6).
-  * Timers: 0xFFFFFD00/D10/D20/D30 (four 16-bit units).
-  * TWO UARTs (Renesas UARTA): UARTA0 @ 0xFFFFFA00 (CTL0/1/2 = 0xf2/3/0xcf,
-    status 0xFFFFFA06, TX data 0xFFFFFA07) and UARTA1 @ 0xFFFFFA10 (TX data
-    0xFFFFFA17). Driver = FUN_ram_0008c346 (outer switch: case 6 = UARTA0,
-    case 7 = UARTA1; inner op: init/enable/send-byte 7&9/read-status 0xb).
-    NOTABLE: UARTA1's baud is chosen AT RUNTIME by FUN_0006d156(1,8):
-    config -> {CTL0 0x1e, CTL1 3, CTL2 0xcf}  else {0x12, 1, 0x8a}. A link that
-    reconfigures to a setting = exactly what a display/variant-adaptive bus (e.g.
-    GA-Net vs something) would do. Which UART is the main-CPU link vs the iMID
-    link is NOT yet bound.
-  * A GPIO bit-bang task (FUN_00088dcca / 0008dd2e) toggles port 0xFFFFF408 with
-    timed delays, gated by status 0xFFFFFD9x - a candidate for a slow/synchronous
-    external link (could be an IEBus-style driver). Not confirmed.
-
-WHERE THE TRACE HITS A WALL (honest)
-  The display/meter frames reach the physical TX ONLY through (a) the RTOS message
-  queue and (b) callt SERVICE dispatch. Both sever the static call graph:
-    - The screen builders (0xf4c90 etc.) build content and POST messages; they do
-      not call a driver. Chain2 from them reaches only a status reg (0xFFFFF100),
-      never a UART/CAN.
-    - The UART driver FUN_0008c346 and the CAN driver have NO direct callers - they
-      are invoked as callt services by task id, so "who sends on UARTx" is not a
-      static edge.
-  So binding "display frames -> UARTA0 or UARTA1 (or the bit-bang task)" needs the
-  RTOS service layer resolved: recover the callt table (CTBP) + the task/mailbox
-  map, then find which task consumes the display messages and which UART channel
-  constant (6 vs 7) it passes to FUN_0008c346. That is a focused sub-project, and
-  the baud (needs the peripheral clock) and frame format are best CONFIRMED against
-  a real GA-Net bus capture. STILL TRUE regardless: the path is not CAN/B-CAN.
-
-NEXT (all static, no car)
-  1. Recover CTBP / the callt service table and the RTOS task-create table; find
-     the task that receives the display messages and the UART channel it drives.
-  2. That names the GA-Net UART (A0 vs A1), its baud config, and - from the frame
-     builder - the on-wire field layout the GA-Net-decode session needs.
-  3. Cross-check the CAN service task's message set = body/anti-theft, not display,
-     to close the "could meter reach CAN via a message?" loophole positively.
-
-RESUME STATE (for a post-compact continuation of the callt/RTOS crack)
-----------------------------------------------------------------------
-[SUPERSEDED by ROUND 3 above: the callt table was cracked and found to be pure
- compiler glue, so the "crack callt -> find TX task" plan is retired. The UART map
- and A1=iMID finding are in ROUND 3. Kept below for the headless setup + scripts.]
-HEADLESS INVOCATION (works on this machine):
-  ~/Downloads/ghidra_12.1.3_PUBLIC/support/analyzeHeadless \
-    "<firmware>/GhidraProjects" crv-bcan -process SYS_INF_subcpu.bin -noanalysis \
-    -scriptPath "<firmware>/GhidraScripts" -postScript <Script>.java <outfile> [args]
-  where <firmware> = ~/Documents/CR-V Radio/firmware . Use -noanalysis (analysis
-  already saved). Only ~/Downloads/ghidra_12.1.3_PUBLIC exists (no PATH ghidra).
-SCRIPTS WRITTEN this session (in firmware/GhidraScripts/, NOT in repo):
-  DecompAt(out,addrs) DisasmRange(out,start,end) Probe(out,addrs)
-  SfrScan(out) SfrByFunc(out) FindImm(out,tokens) Callers(out,addrs)
-  Chain(out,start,max) Chain2(out,start,max) FindCalltBase(out)
-  NOTE: most functions are callt THUNKS; decompile the thunked-to real body.
-CTBP BRUTE-FORCE CANDIDATES (FindCalltBase.java, >=10/13 idx -> func entries):
-  strongest (13/13): 0x88a90, 0x88b4c, 0x88b50, 0x88bb0 ; weaker: 0x88310/40/44,
-  0x88a8c. DISAMBIGUATE by checking indices KNOWN from decomp: FUN_0003aefc uses
-  callt 0x1c (reads CTBP+0x38); FUN_0003acf6 uses callt 0 and callt 0x1e;
-  FUN_00090ab6 (CAN) uses callt 1 (CTBP+2) and callt 0x1f (CTBP+0x3e);
-  FUN_0003960e uses callt 0x14 and 0x50. The right CTBP makes ALL of these resolve
-  to sane function entries. (callt here is mostly compiler/RTOS glue - reg
-  save/restore, critical sections, task yield - so many targets are tiny helpers.)
-KEY ADDRESSES:
-  display dispatcher by source id: FUN_0003981c (routes pcVar5[6]=AV source id ->
-    screen builders 0xf4c90/0xf938c/0xf3674/0xf1b4a/0x45f48/0x48640/0x113bf2).
-  display cmd ring: gp-0x6ecc (3-byte entries; head gp-0x14065, tail gp-0x14064).
-  post-to-task API family: FUN_00039712 (dest in byte0; special path for dest
-    0x1d via FUN_0003a03c), FUN_000cced8 (generic enqueue, 3 ring queues via table
-    DAT_ram_00022390[dest], sizes 0x1e/0x5a/0x32 at gp-0x8a0/-0xe40/-0x1160),
-    FUN_000d284c(task,group,msgid,buf,..,len), FUN_00039ee8/FUN_0003970a.
-  UART driver: FUN_0008c346 (callt service, no direct callers). outer case 6 =
-    UARTA0 @0xFFFFFA00 (TX 0xFFFFFA07), case 7 = UARTA1 @0xFFFFFA10 (TX 0xFFFFFA17);
-    inner op: send byte = 7 or 9 (writes TX reg = bVar6). UARTA1 baud via
-    FUN_0006d156(1,8): {CTL0 0x1e,CTL1 3,CTL2 0xcf} else {0x12,1,0x8a}.
-  CAN driver: 0x90ab6../0x90xxx (0x03FEC000 ch0 / 0x03FEC600 ch1); callt service.
-  GPIO bit-bang task candidate: FUN_0008dcca/0008dd2e (port 0xFFFFF408, status
-    0xFFFFFD9x) - alternative external-link driver, unconfirmed.
-PLAN TO BIND display->UART:
-  a. Pin CTBP (above) -> build callt index->target map (FindCalltBase already
-     prints it for a chosen base; add a dump).
-  b. Find the RTOS task-create/dispatch table -> task id -> task-body function and
-     its mailbox. The display consumers post to specific dest task ids
-     (FUN_00039712 byte0; FUN_000cced8 table DAT_ram_00022390). Identify the dest
-     task that then calls FUN_0008c346 with channel const 6 or 7 and op 7/9.
-  c. That channel = the iMID/GA-Net UART. Read its baud (needs peripheral clock
-     constant - search startup for the clock/PLL setup) and the frame builder for
-     field layout. Confirm against a real GA-Net bus capture.
-
-ROUND 3 (2026-12-05, post-compact): callt cracked, full UART map, A1 = iMID wire
---------------------------------------------------------------------------------
-New scripts this round (firmware/GhidraScripts/, NOT in repo): CalltSolve (collect
-every callt imm + brute-force CTBP), ChannelScan (per-HAL-call-site UART channel
-from the r6 immediate), FindCTBP (ldsr scan - Ghidra's V850 doesn't model CTBP).
-
-(1) callt = compiler prolog/epilog glue, NOT dispatch. See METHOD NOTE above.
-    This RETIRES the whole "crack the callt service table to find the TX task"
-    plan - callt never severed the graph. The real severance is the RTOS mailbox
-    + function-pointer dispatch (drivers have exactly one caller: a thunk).
-
-(2) FULL UART HAL MAP - FUN_0008c346(channel=r6, op=r7, arg=r8, databyte=r9).
-    Decompiled every outer-switch case (MEASURED from the image):
-      ch 1  -> CSIB-style clocked serial @ 0xFFFFFD90 (data FD90, CTL0 FD92,
-               mode FD94, status FD96, flags FD9A). NOT an async UART.
-      ch 2  -> [CORRECTED 2026-12-09: NOT a fall-through. serial_hal dispatches via pointer
-               table 0x1b154; ch2 has its own handler 0x8cd8c driving CSIB @0xFFFFFDA0.
-               See SubCPU-RTOS-Dispatch-Map.txt ROUND 2.]
-      ch 3  -> CSIB-style clocked serial @ 0xFFFFFDB0 (data FDB0.. stride 0x20).
-      ch 6  -> UARTA0 @ 0xFFFFFA00. CTL0=0xf2 => 8N1. CTL1=3, CTL2=0xcf.
-      ch 7  -> UARTA1 @ 0xFFFFFA10. CTL0 = 0x1e|0xc0 => 8E1, OR 0x12 => 8N1
-               (runtime choice, see (4)). TX 0xFFFFFA17, RX 0xFFFFFA16.
-      ch 8  -> UARTA2 @ 0xFFFFFA20. CTL0=0xfe => 8E1. CTL1=0, CTL2=0x8a (~12x
-               faster than ch7's 8E1 mode). TX 0xFFFFFA27.
-      ch 9  -> UARTA3 @ 0xFFFFFA30. CTL0=0x12 => 8N1. TX 0xFFFFFA37.
-    op codes: 0/1=init+configure, 7&9=send byte (writes TXB=databyte), 0xb=read
-    RXB, 0xc/d/e=interrupt enable/clear, 0x18=read status. So 4 async UARTs
-    (A0 8N1, A1 8E1-or-8N1, A2 8E1-fast, A3 8N1) + 2 CSIB clocked-serial links.
-
-(3) WHICH CHANNEL IS THE iMID? -- CAREFUL, two candidate buses, do not conflate:
-    The display-audio iMID bus is GA-Net = NEC IEBus mode 0 (~4 kbit/s, special
-    signaling), NOT a standard async UART (see crv-ga-net memory). The 2012-14
-    DUET iMID bus is async serial 19200 8E1 (see crv-duet-decoded). The sub-CPU has
-    BOTH kinds of peripheral, so match each finding to the right one:
-    * UARTA1 (ch 7) 8E1 mode == the DUET ASYNC format, not GA-Net. 8E1 is
-      distinctive: only A1 (slow, CTL1=3/CTL2=0xcf = A0's divisor) and A2 (fast)
-      do 8E1; A1 is the only 8E1 channel at the slow/DUET-class baud. So A1 is very
-      likely the DUET-format serial port (iMID A13/A29 on DUET variants). NOTABLE:
-      the main-CPU WinCE has NO DUET support (string search), yet the sub-CPU
-      retains a config-gated 8E1 serial output -> the HU may be able to emit
-      DUET-format now-playing if config item 8 enables it (see (4)). This is the
-      strongest project lead. INFERRED (format match), NOT a traced edge, and NOT
-      yet bound to a physical connector pin.
-    * GA-Net / IEBus (the display-audio iMID's actual bus) is NOT a UARTA. Its
-      sub-CPU driver is one of the NON-UART serials: the CSIB clocked-serial blocks
-      (ch 1 @ FD90, ch 2/3 @ FDB0) or the GPIO bit-bang task (FUN_0008dcca toggling
-      0xFFFFF408, timed). These are the GA-Net candidates and are NOT yet run down.
-      The big framed-packet driver (0xa5xxx-0xa7xxx: length-prefixed TX with op-0xb
-      readback/ACK) drives CSIB ch 2 -- a plausible GA-Net/inter-module path, keep
-      on the list rather than dismiss.
-    * A2 (fast 8E1) is likely a main-CPU / inter-module link.
-
-(3b) UARTA1 (ch 7) IS DEAD CODE IN THIS BUILD -- important for the DUET idea.
-    Two independent checks: (i) across all ~238 calls into the UART HAL, the
-    channel arg is NEVER 7 (channels actually used: 1,2,3,6,8,9,a,b = CSIB + A0 +
-    A2 + A3; the dynamic-channel sites all resolve to ch 2). (ii) The A1 registers
-    0xFFFFFA10..FA17 are written ONLY inside the HAL's ch-7 case, which nothing
-    reaches. => the 8E1/DUET-format capability exists in the shared HAL but this
-    variant never initializes A1, never feeds it, and (per the iMID pinout, DUET
-    pins "not used") likely never wires it out. "Revive DUET output" would need a
-    firmware patch (init A1 + route now-playing to it) AND a physical pin that
-    reaches the iMID -- a long thread, not a config flip. Also: config item 8 only
-    picks A1's parity *if* A1 is initialized; it is NOT a proven GA-Net-vs-DUET
-    routing switch. No such routing switch has been found.
-
-(3c) GA-Net TX path -- ATTEMPTED, blocked by the same RTOS wall (status, keep open).
-    GA-Net = IEBus, which is NOT any UARTA (async). Candidates narrowed: the two
-    CSIB clocked-serial links (ch1 @FD90, ch2/3 @FDB0) with their bit-bang helpers
-    (FUN_0008dcca/dd28/dd5c, called FROM the HAL CSIB init). The framed-packet
-    engine (0xa5xxx-0xa7xxx, length-prefixed + op-0xb ACK readback) rides CSIB ch2.
-    CAVEAT that limits static RE here: Honda GA-Net HUs commonly use an EXTERNAL
-    IEBus controller chip reached over a serial link, so in firmware the GA-Net
-    path may look only like "send framed bytes to a serial port" -- the real IEBus
-    bit-level framing would live in that external chip, not in this image. Climbing
-    from the CSIB engine to its driving task dead-ends in thunks (RTOS dispatch).
-    BEST frame-format artifact we already have WITHOUT breaking the wall: the
-    3-byte {code,data,group} display protocol decoded in FUN_0003a03c (source->code
-    map: 0x22=iPod,0x23=BTA,0x34=CarPlay,... ; group mostly 0x07, some 0x06/0x01).
-    That is what to line a real capture up against.
-
-(4) CONFIG SWITCH for A1 format/baud (potentially the whole bug). Disassembled
-    FUN_0006d116 (real body behind FUN_0006d156): it is a config-table reader -
-      FUN_0006d156(cat, item) = byte[ gp-0x5e98 + item*2 + (cat==1?0 : cat==2?1) ]
-    HAL ch7 init calls FUN_0006d156(1,8): if ==1 -> A1 = 8E1 {CTL0 0x1e,CTL1 3,
-    CTL2 0xcf}; else -> A1 = 8N1 {0x12,1,0x8a} (and a ~6x faster baud). So UARTA1's
-    parity+baud are chosen by a RAM config/variant parameter (table @ gp-0x5e98,
-    item 8), almost certainly loaded from the HU's coding/variant at startup.
-    IMPLICATION (hypothesis, testable): if this unit is coded for a non-DUET iMID,
-    A1 comes up 8N1 and a DUET iMID silently ignores it -> "iMID shows nothing".
-
-(5) STILL OPEN (honest):
-    * Which sub-CPU peripheral drives the PHYSICAL GA-Net (IEBus) pins: a CSIB
-      block or the bit-bang task - not yet run down. (A1 is the DUET-format port,
-      a different bus.)
-    * Direct static edge display-task(0x1d) -> any TX channel. Severed by the RTOS
-      mailbox; A1 (ch7) has NO call site with a literal channel (all dynamic), so
-      its driver holds the channel in a variable. Proving the edge needs the RTOS
-      task table (dest 0x1d ring -> task body -> HAL channel). Not closed.
-    * Absolute baud: needs the peripheral clock fXX (not yet read from startup).
-      Relative fact is solid: A1-8E1 baud == A0 baud.
-    * Current value of config item 8 on THIS unit (EEPROM/coding) - not in image.
-    * Whether A1 is physically wired to the iMID connector at all on this HU.
-
-(6) BEST NEXT STEP is now a BENCH check, not more static RE (cheap + definitive):
-    with the HU playing, (a) analog-probe the iMID GA-Net pair (A11/A27) per the
-    GA-Net method - that is the display-audio iMID's real bus; and (b) scope the
-    HU's DUET-pin serial (and look for any async 8E1 line) to see if A1 is emitting
-    DUET-format now-playing. If an 8E1 DUET stream is present, a DUET iMID should
-    render it and the bridge may be trivial; if only GA-Net/IEBus is active, the
-    non-UART driver in (5) is the target. Either capture gives real frame bytes to
-    compare with the 3-byte {code,data,group} display protocol in FUN_0003a03c.
-
-ROUND 4 (2026-12-05, later): what the uPD6708 datasheet does to Track B
---------------------------------------------------------------------------------
-Context: the IEBus link layer has now been read out of the NEC/Renesas uPD6708
-datasheet and written up in honda-imid-duet-re/reference/ga-net.md ("The frame,
-bit by bit"). A decoder + test fixture live at honda-imid-duet-re/tools/iebus/ .
-Nothing in the firmware was re-analysed this round - this is what the datasheet
-IMPLIES for the open questions in ROUND 3 (5).
-
-(1) THE uPD6708 IS A PROTOCOL CONTROLLER, NOT A TRANSCEIVER. Framing, parity,
-    per-byte ACK and bus arbitration all happen in the chip. The host MCU
-    reaches it over a THREE-LINE CLOCKED SERIAL (SCK, SO, SI), MSB FIRST:
-    a command register + 4-BYTE transmit FIFO, a 20-BYTE receive FIFO, IRQ.
-    Host command codes (lower 4 bits of CMR):
-      0000 INIT (own address + condition code)   0001 SETSA (set slave address)
-      0010 MREQ1  0011 MREQ2 (master request)    0100 ABORT
-      0101 SETSD (slave data)  0110 GETSTA       0111 SETREV
-    MREQ1 parameters: [broadcast bit + control bits][data byte COUNT][data 0]
-    [data 1]. Only 4 bytes fit, so a longer message is MREQ1 then repeated
-    MREQ2 - expect a feed loop, not a single write.
-
-(2) WHY THIS IS A LEAD, NOT A CONCLUSION. ROUND 3 (3c) narrowed GA-Net to the
-    CSIB clocked-serial blocks (ch1 @0xFFFFFD90, ch2/3 @0xFFFFFDB0) and the
-    0xa5xxx-0xa7xxx framed engine on CSIB ch2 (length-prefixed TX with op-0xb
-    ACK readback). "Clocked serial + length-prefixed + ACK readback" is exactly
-    the SHAPE of talking to this chip. It is also the shape of talking to many
-    other chips, so grade it INFERRED/suggestive. What would make it MEASURED:
-    a SETSA immediately followed by MREQ1 whose 2nd parameter byte is 0xF
-    (write data) or 0xE (write command) - that pairing is the signature of a
-    now-playing transmission. Worth a targeted search of the 0xa5xxx engine for
-    small constants 0x00-0x07 written as a command nibble, and for a 4-byte
-    chunking loop.
-
-(3) THE CHEAP TEST IS NOT A FIRMWARE TEST. Open the display-audio HU and read
-    the markings on the parts near the GA-Net pins (12P connector D: D1 GA BUS-,
-    D7 GA BUS+). A uPD6708, an HA12240, or any 16-pin NEC/Renesas part on those
-    traces answers it in a minute. StockRadio-Hardware-IDs.txt (in the iMID
-    repo) is the precedent for that kind of inventory, but it covers the
-    SCREENLESS radio, not this HU - this is a new teardown.
-
-(4) THE CONSEQUENCE, WHICH IS THE PART WORTH REMEMBERING. If the HU does use a
-    uPD6708-class controller then THE IEBUS BIT FRAMING IS NOT IN THIS IMAGE AT
-    ALL - it is in that chip. Static RE then CANNOT yield bit timings or the
-    on-wire format however far the RTOS wall is pushed back, because the
-    firmware only ever says "write these command bytes to a serial port". What
-    static RE COULD still recover is the MESSAGE CATALOG: the payload bytes
-    handed to MREQ1/MREQ2, which is the part this project actually wants. So
-    the wall described above is not the only obstacle on Track B, and a real
-    capture (Track A) remains the faster route to the same catalog. This
-    STRENGTHENS the ROUND 3 (6) recommendation to go to the bench/car first; it
-    does not replace it.
-
-(5) ONE OLD NUMBER CORRECTED, in case it is reused from here: mode 0 IEBus is
-    ~163 us/bit, and the "approx. 3.9 Kbps" in the datasheet's feature list is
-    the PAYLOAD rate at maximum frame size, not a raw bit rate. Both figures
-    that looked contradictory in earlier notes are correct. Also, GA-Net being
-    "slower than DUET" still holds: ~488 B/s best case against DUET's 1745 B/s
-    ceiling.
+OPEN
+  * The iMID frame layout: read task1d_display_link / disp_link_process / disp_frame_build
+    in the decompile dump and look for the SETSA/MREQ1 pattern in the ch3 command bytes.
+  * Absolute baud rates (needs the peripheral clock fXX from startup).
+  * Config item 8's value on this unit (EEPROM/coding; not in the image).
+  * Physical confirmation of CSIB @FDB0 -> GA-Net (teardown or capture).

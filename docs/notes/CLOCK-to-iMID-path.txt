@@ -1,6 +1,6 @@
 CLOCK / TIME-OF-DAY: how the HU gives the cluster the time
 ==========================================================
-Date: 2026-12-09 (rewritten same day - see CORRECTIONS at the bottom).
+Current state as of 2026-12-09.
 Question: how does the native (non-DUET) iMID this HU was designed for get its clock?
 
 ANSWER (MEASURED: firmware + real car capture agree)
@@ -50,16 +50,14 @@ WHAT CarTimeInfo (MiconMsg 0x12/0x06) IS
 
 RELEVANCE
   * Clock and text use DIFFERENT buses: clock = B-CAN 16F97D54; now-playing = GA-Net.
-    The clock is therefore NOT a GA-Net template (the previous version of this note was wrong
-    on that).
+    The clock is not a template for the GA-Net text path.
   * Free option for a bridge: 16F97D54 gives the HU's time on B-CAN; tools/can has the
     decoder + encoder.
 
-CORRECTIONS (honest record)
-  * The first version of this note (commit d782edf, same day) said the HU PUSHES CarTimeInfo
-    to the sub-CPU which RELAYS it onto GA-Net. WRONG on both counts: CarTimeInfo is
-    sub-CPU->HU, and the cluster clock is a sub-CPU-owned B-CAN broadcast.
-  * BCAN-RESULT-no-text-on-bcan.txt (2026-12-07 addendum) decoded 16F97D54 as "a
-    free-running counter, not a wall clock; the HU does not broadcast time on B-CAN". WRONG:
-    it is the wall clock; it looked like a counter because the clock was unset, so only
-    seconds/minutes moved in the 3.5-min capture. (Correction added to that note.)
+PITFALLS
+  * Decoded as a 16-bit number, bytes 6-7 look like a free-running counter (+0x80 per
+    second, bytes 0-5 constant). That is the seconds field: sec[0] sits in bit 7 of d7 and
+    the minute bits in d6, and an unset clock in a short capture only moves sec/min.
+  * CarTimeInfo / RequestCarTime (MiconMsg 0x12/0x06, 0x12/0x86) look like the cluster clock
+    by name. They are car time going INTO the HU (group 0x12 = vehicle info with ShiftInfo,
+    ILLInfo); they do not drive the cluster.

@@ -1,88 +1,139 @@
-V850 SUB-CPU RTOS DISPATCH MAP (SYS_INF_subcpu.bin, Ghidra project crv-bcan)
-============================================================================
-Date: 2026-12-09. Static analysis only. VA = file offset + 0x14d00.
-This note RETIRES the "RTOS mailbox wall" of USB-Artwork ROUND 7 / which-wire ROUND 2:
-the whole task/message system is statically recoverable. Everything below is MEASURED
-from the image unless marked INFERRED.
+V850 SUB-CPU: RTOS, TASKS, SERIAL LINKS (SYS_INF_subcpu.bin, Ghidra project crv-bcan)
+====================================================================================
+Current state as of 2026-12-09. Static analysis only. VA = file offset + 0x14d00.
+Everything is MEASURED from the image unless marked INFERRED / OPEN. Function and data
+names used here are applied by tools/ghidra/names/crv-bcan.names.csv; the whole program can
+be rebuilt with tools/ghidra/rebuild-crv-bcan.sh, and every function is pre-decompiled in
+firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c (query with rg).
 
 0. STARTUP / REGISTERS  (__start @0x2aff0)
    di ; mov 0,tp ; mov 0x3ff810c,gp ; add tp,gp ; mov 0x3ffec70,sp ; mov 0x3ff0000,ep ;
-   mov 0x2ae10,r6 ; ldsr r6,CTBP ; zero RAM ; jarl 0xccd20 (RTOS start)
+   mov 0x2ae10,r6 ; ldsr r6,CTBP ; zero RAM ; jarl 0xccd20 (rtos_start)
    => gp = 0x03FF810C, tp = 0, sp = 0x03FFEC70, ep = 0x03FF0000, CTBP = 0x2AE10.
-   callt = CA850 prologue/epilogue glue only (which-wire ROUND 3) - ignore it.
-   APPLIED to crv-bcan: iRAM block 0x03FF0000+0x10000, gp/tp register context over the
-   image, re-analysed. "unaff_gp + N" is now DAT_ram_03ffXXXX with native xrefs (5296 RAM
-   globals referenced). ScanStoreDisp/GlobalWriters are no longer needed on this image.
    gp-relative -> absolute: addr = 0x03FF810C + disp  (e.g. gp-0x269 = 0x03FF7EA3).
+   callt = CA850 prologue/epilogue glue: idx 0x00-0x1d = "prepare {regs},N ; ctret",
+   0x1e-0x3b = "dispose N,{regs},[lp]". Functions are laid out B: body ... epilogue callt,
+   E = B-2: br S, S: callt <prologue> | prepare ; br B. FixCA850Glue.java models this.
 
-1. MESSAGE = 16 bytes, posted with post(&msg) = thunk @0xcced4 -> FUN_000cd1be -> enqueue
-   FUN_000cced8 (169 direct callers - NOT a wall).
-     [0] dest task id   [1] src task id   [2] code   [3] sub
-     [4..7] ptr (data buffer, or a CALLBACK code address, e.g. tp+0xeb294)
-     [8..9] len         [0xc..0xf] extra (often a 0x18-byte descriptor ptr)
-   Priority class per dest: byte table @0x22390 (values 1/2/3) -> 3 ring queues
-   (30 / 90 / 50 slots at gp-0x8a0 / gp-0xe40 / gp-0x1160).
+1. MESSAGES. 16 bytes, posted with rtos_post(&msg) @0xcced4 (169 direct callers):
+     [0] dest task   [1] src task   [2] code   [3] sub
+     [4..7] ptr (data buffer, or a CALLBACK code address, e.g. clock_build_bcan_record)
+     [8..9] len      [0xc..0xf] extra (often a 0x18-byte descriptor ptr)
+   Priority class per dest: byte table rtos_dest_prio @0x22390 (1/2/3) -> 3 ring queues
+   (30 / 90 / 50 slots @0x03FF786C / 0x03FF72CC / 0x03FF6FAC).
+   rtos_post_fields @0xd284e builds a message from (dest src code sub ptr len extra).
+   Timer service: post to task 0x08 with a delay; it comes back to the sender as an event.
 
-2. DISPATCH
-   dest -> handler: 73 x u32 @0x223dc (0xcd1c8 = null handler). Central dispatcher
-   FUN_000cd666 switches on dest via jump table @0x22500 (caseD_N). Ghidra had defined
-   almost none of these targets. NOW DEFINED + NAMED in crv-bcan: task_hNN (55 handlers),
-   caseD_N_task_iNN (dispatcher cases).
-   Each task handler is a state machine:  state=get(); event=get(); table[state*K+event]()
-   with an unrecovered jump table. 24 such tables found + 415 action routines DEFINED and
-   NAMED task_hNN_aSS (SS = first table slot). Caveat: h0b @0x171c8 and h3e @0x2029c have
-   no terminator, the walk hit the 256-entry cap, so a few routines past their true end may
-   carry the wrong task prefix (code itself is real).
-     task  handler    table     K(events)  table entries
-     0d    0x2b0ac    0x157b0   4          68
-     0e    0x355bc    0x170cc   2          39
-     0b    0x38cec    0x171c8   13         256 (capped)
-     10    0x4acd8    0x17d34   4          40
-     0c    0x5b324    0x1809c   2          66
-     0a    0x5df60    0x18ab4   3          39
-     18    0x700b4    0x19898   2          63
-     2b    0x8edc4    0x1b1fc   1          26
-     2d    0x91cb0    0x1c448   3          21
-     35    0xa45c4    0x1fc48   4          88
-     1a    0xa578c    0x1fcb8   4          60
-     41    0xa69ec    0x1fd38   4          28
-     44    0xb19dc    0x1fe7c   3          30
-     3e    0xb648c    0x2029c   2          256 (capped)
-     3c    0xba89c    0x20ba4   8          112
-     40    0xbf388    0x20e04   6          72
-     32    0xc7f84    0x21148   9          101
-     46    0xe27b0    0x2907c   6          90
-     04    0xea8bc    0x29700   1          8
-     36    0xeef3c    0x29be4   5          40
-     12    0x102278   0x29f88   3          110
-     06    0x38468    0x17164   1          1
-   (table entries = slots walked until a non-code word; states ~ entries/K.)
+2. DISPATCH. dest -> handler: rtos_task_handlers, 73 x u32 @0x223dc (0xcd1c8 = null
+   handler). rtos_dispatch @0xcd666 switches on dest via jump table @0x22500.
+   Each task handler is a state machine: state = get(); event = get();
+   table[state*K + event](msg). Known tables (action routines named <task>_aSS):
+     task                       handler   table    K   entries
+     task_h0d                   0x02b0ac  0x157b0  4   68
+     task_h03                   0x02cc5c  0x15f54  6   234
+     task0e_bcan_svc            0x0355bc  0x170cc  2   39
+     task_h06                   0x038468  0x17164  1   1
+     task0b_gadisp              0x038cec  0x171c8  13  256 (no terminator; capped)
+     task_h10                   0x04acd8  0x17d34  4   40
+     task_h0f                   0x053b3c  0x17ee8  3   27
+     task_h0c                   0x05b324  0x1809c  2   66
+     task0a_micon_rx            0x05df60  0x18ab4  3   39
+     task_h05                   0x06ca34  0x19838  2   87
+     task_h18                   0x0700b4  0x19898  2   63
+     task_h16                   0x07a3b4  0x19b44  19  256 (no terminator; capped)
+     task_h2b                   0x08edc4  0x1b1fc  1   26
+     task_h2d                   0x091cb0  0x1c448  3   21
+     task_h20                   0x09bd24  0x1f274  2   142
+     task1f_service             0x0a1cf0  0x1f750  8   80
+     task35_link_fda0           0x0a45c4  0x1fc48  4   88
+     task_h1a                   0x0a578c  0x1fcb8  4   60
+     task_h41                   0x0a69ec  0x1fd38  4   28
+     task_h44                   0x0b19dc  0x1fe7c  3   30
+     task_h1e                   0x0b5e4c  0x1ff54  5   79
+     task_h3e                   0x0b648c  0x2029c  2   256 (no terminator; capped)
+     task_h3c                   0x0ba89c  0x20ba4  8   112
+     task_h2c                   0x0bb9c0  0x20dd0  2   8
+     task40_link_router         0x0bf388  0x20e04  6   72
+     task_h28                   0x0c69a0  0x210c4  3   134
+     task_h32                   0x0c7f84  0x21148  9   101
+     task_h46                   0x0e27b0  0x2907c  6   90
+     task04_clock               0x0ea8bc  0x29700  1   8
+     task_h36                   0x0eef3c  0x29be4  5   40
+     task_h12                   0x102278  0x29f88  3   110
+     task_h13                   0x118118  0x2ab1c  3   42
+     task_h48                   0x11a9e8  0x2ac14  4   113
+   StateTables.java finds these by the decompiled jump-table shape, which can change after
+   FixCA850Glue - run it before the glue fix (as rebuild-crv-bcan.sh does). Tables marked
+   "capped" have no terminator: a few routines past the true end may carry that prefix.
 
-3. TASK ROLES IDENTIFIED SO FAR
-     0x04  CLOCK owner: 2 slots @gp-0x260, init 2013-01-01 01:00 (FUN_000eaee6), packs and
-           sends the B-CAN time frame 16F97D54 (FUN_000eb114/eb296). MEASURED+capture.
-     0x0e  B-CAN SERVICE: routing table sends 51/07 (BCANSendData), 51/86
+3. TASK ROLES
+     0x04  task04_clock: 2 clock slots @0x03FF7EAC, boot default 2013-01-01 01:00
+           (clock_init_default); clock_send_bcan packs days-since-2000 + Y/M/D h:m:s/dow and
+           posts to 0x0e with callback clock_build_bcan_record -> B-CAN 0x16F97D54.
+           Confirmed against the 2026-12-05 capture (CLOCK-to-iMID-path.txt).
+     0x08  timer service (delayed self-posts, e.g. task 0x3f's code-0x1c timeouts).
+     0x0a  task0a_micon_rx: MiconMsg/Resona RX router (INFERRED: micon_route_lookup reads the
+           routing table @0x18880, and its state table @0x18ab4 sits directly after it).
+     0x0b  task0b_gadisp: GADISP, the iMID display state machine. Resona RN_ExtDisp_* text
+           lands here (SubCPU-Phase3.txt: iPod f5 -> code 0x2e, BTA f5 -> 0x23, ...). Posts its
+           output to task 0x1d via gadisp_post / gadisp_post_cb (40+ call sites; 20-byte
+           records from 6 line buffers 0x03fe4104..0x03fe4234).
+     0x0e  task0e_bcan_svc: B-CAN service. Routing table sends 51/07 (BCANSendData), 51/86
            RequestBCANReceiveDataInfo, 61/21 BCANCheckStartInfo, 61/24
-           NotifyBCANReceiveSettingsInfo here; task 0x04 posts its CAN record here (code 4).
-     0x0a  MiconMsg RX router (strong INFERRED: its code FUN_0005ecc6 reads the routing table
-           @0x18880, and its state table @0x18ab4 sits directly after it).
-     0x35  GA-Net TX (MEASURED chain: action FUN_000a4e40 -> FUN_000a4c36 -> FUN_000a4b72 ->
-           submitter FUN_000a4f66 -> CSIB ch2 engine FUN_000a5378).
-     0x40  GA-Net router: posts code 3 to dest 0x1a OR 0x35 by a config flag (FUN_000cca84);
-           short command frames + ROM-templated 7-byte status record (template @0x20f24).
-     0x3f  GA-Net block producer: 64-byte (@gp+0x6295) / 13-byte (@gp+0x6288) blocks to 0x35
-           - text-field sized (INFERRED now-playing sender).
-     0x1a / 0x41  link tasks adjacent to CSIB ch2 / ch1 engines (INFERRED).
+           NotifyBCANReceiveSettingsInfo here.
+     0x1d  task1d_display_link: display transport. Exchanges messages with 0x0b, 0x18, 0x0f;
+           disp_link_process (0xa927c) walks 38-byte TX slots disp_txq @0x03ffd240;
+           disp_frame_build (0xa7f60) writes own address 0x100, destination 0x1ff (broadcast)
+           or 0x100+n, length, checksum seeded 0x8f; disp_csib_xfer_* call serial_hal ch3.
+     0x1f  task1f_service: generic service; 8 tasks post code 6 with a 12-byte payload.
+     0x35  task35_link_fda0: module link over serial_hal ch2 (csib_fda0_engine). Descriptor
+           GanetDesc (0x18 B; historical name): [0] type (4/5 write, 1/2 read), [2] tag,
+           [4]/[8] buffers, [0x10]/[0x12] lengths. Users: 0x3f, 0x40, 0x1b.
+     0x3f  task3f_tuner: radio tuner controller (section 5).
+     0x40  task40_link_router: posts code 3 to dest 0x1a or 0x35 by a config flag
+           (link40_route_cfg); short command frames {00 c5 f0}, {05 02}, {0b 30}, ... and a
+           ROM-templated 7-byte status record (template 0x20f24, 12-bit value in bytes 1-2).
+     0x1a / 0x41  link tasks adjacent to the CSIB engines (INFERRED).
      0x2d  task inside the CAN driver module 0x90000-0x91fff (INFERRED CAN driver task).
-   Posters to 0x35 (code 3): src 0x40 x4, 0x3f x2, 0x1b x1, self x1 (tools PosterMap).
-   GA-Net descriptor (0x18 B): [0] type 1/2/4/5, [2] tag (0x2e/0x2f/0x38/0xc8),
-   [3] 0xc8, [4] hdr/data ptr, [8] data ptr, [0x10] len1, [0x12] len2.
 
-4. MiconMsg ROUTING TABLE @0x18880 (sub-CPU side; HU -> sub-CPU direction)
-   Entry = {group, subid, code, dest task}. Convention seen across the whole set:
-   Request* = 0x80|n (HU asks), *Info = n (reply), Result = 0x40|n. Classes from
-   MiconMsgLib ctors (tools CtorClass) where the subid was recoverable:
-  addr     grp sub  code dest  MiconMsgLib class (if subid known)
+4. SERIAL HAL. serial_hal @0x8c344: jmp [serial_hal_table @0x1b154 + ch*4]; each channel
+   has its own handler and register block:
+     ch1  0x8cb88  CSIB @0xFFFFFD90 (ports F408/F428..)   csib_fd90_engine (0xa6664)
+     ch2  0x8cd8c  CSIB @0xFFFFFDA0 (ports F412/F432..)   csib_fda0_engine (0xa5378), task 0x35
+     ch3  0x8cfd8  CSIB @0xFFFFFDB0 (ports F40D/F42D..)   display transport, task 0x1d
+     ch6-9         UARTA0-3 @0xFFFFFA00/10/20/30 (A0 8N1, A1 8E1-or-8N1, A2 8E1-fast, A3 8N1)
+   ops: 0/1 init+configure, 7/9 send data byte, 0x10 send command byte, 0xb read byte.
+   CSIB @FDB0 = the GA-Net (IEBus) controller interface: INFERRED from the 12-bit
+   master/broadcast addressing in disp_frame_build; consistent with a uPD6708-class CSI chip.
+   PITFALL: Ghidra's reconstructed switch in serial_hal shows "case 2: break" and older
+   decompiles suggested ch2 falls through to ch3 - both are artifacts; read the table.
+
+5. TASK 0x3f = RADIO TUNER CONTROLLER
+   * Inputs: Resona RN_Radio functions via the part-0 function table rn_radio_functab
+     @0x24104 (42 x {u32 code, handler, 0}; code = part<<24 | fn<<16 | flag, part byte 0 =
+     RN_Radio). f64 (rn_radio_f64, one byte 1..8 -> code 0x0b, else 0x0d) and f69
+     (rn_radio_f69, u16 + u8 -> code 0x17), both gated on config byte 6 (FUN_000ccba8).
+     Meaning INFERRED: f64 = preset select, f69 = tune (frequency + band); inside the task a
+     16-bit value 0x2242 is remapped to 0x2247 (87.70 -> 87.75 MHz in 10 kHz units).
+     WinCE side: Tuner.exe is the RN_Radio client (RN_RadioCallback, UIRadio_PresetChInfo).
+   * Session protocol: tuner_send_cmd builds "A5 A5 seq dir <ROM template, len-5 bytes>
+     byte-sum"; dir 1 for ids < 0x37, 2 otherwise. Templates are [len16][cmd16][u16][u32]
+     [subcmd][params]: 0x2a18c cmd 0x82 (+16-bit value at bytes 10-11), 0x2a199 0x45,
+     0x2a1ad 0x47, 0x2a1ca/0x2a1d4 0x82, 0x2a218 0x4b, 0x2a221/0x2a22a 0x4d, 0x2a233 0x41 +
+     list of triples, 0x2a240 0x41 + list of pairs. States '8'..'R' (0x38-0x52) = the id
+     of the message just sent; events '#' (0x23) = reply/complete, 0x1c = timeout.
+   * Replies: tuner_rx_complete unpacks a 13-byte header (tuner_rx_hdr13) and 64-byte chunks
+     (tuner_rx_block64, [0] = length) into a 40-byte reply buffer @0x03fe7b6f (16-bit value
+     at bytes 2-3, status bits in byte 6).
+   * Transport: tuner_link_xfer -> task 0x35 -> serial_hal ch2 -> CSIB @0xFFFFFDA0;
+     descriptor type 4/tag 0x2e = write, type 1/tag 0x2f = read. The peer is the tuner
+     module (INFERRED).
+
+6. MiconMsg ROUTING TABLE @0x18880 (messages the sub-CPU receives from the HU)
+   Entry = {group, subid, code, dest task}. MiconMsg convention: Request* = 0x80|n,
+   *Info = n, Result = 0x40|n. Class names from MiconMsgLib ctors (tools CtorClass) where
+   the subid is a ctor constant:
+  addr     grp sub  code dest  class
   018880   11  01   09   07   
   018884   11  02   0f   07   
   018888   11  91   13   07   RequestCmdElectricalTouchKeyCtrl
@@ -224,75 +275,15 @@ from the image unless marked INFERRED.
   018aa8   3a  80   4d   18   RequestDGBoxCameraDispStatus
   018aac   3a  c2   58   18   SubDispQualityParamChangeInfo
   018ab0   3a  82   59   18   SubDispRequestQualityParamInfo
-   (0x18ab4.. immediately after it is task 0x0a's OWN state x event table - the routing table
-    and task 0x0a's state machine are adjacent, and 0x0a's code FUN_0005ecc6 reads 0x18880.)
+   (0x18ab4.. immediately after it is task 0x0a's own state table.)
+   Groups present: 11 12 13 21 22 23 24 2a 31 39 3a 51 53 55 56 57 59 5a 60 61 67 68 69 6b
+   71. Absent groups (e.g. 0x27 USB/artwork, 0x46 CDDB, 0x58 HFM) are received some other
+   way - OPEN.
 
-5. OPEN / NEXT
-   * PosterMap: 48 sites take dest from a stack-spilled parameter (dest=LD(0x10)) - resolve
-     wrapper callers (decompiler call-arg constants) to complete the who-posts-to-whom graph.
-   * Decompile task 0x3f's producers (0x10425c / 0x105198) for the text/image buffers that
-     reach GA-Net: this is now the static route to the artwork frame-content question.
-   * Confirm 0x0a as the RX router and 0x0e->CAN-driver hop by reading the actions.
-   * Re-run PosterMap after the gp fix (globals now named) for cleaner output.
-
-TOOLS (tools/ghidra): FindAnyToken, ScanWords, ThunkInfo, CallSiteCtx, PosterMap,
-DumpFnTable, DefineTableFuncs, StateTables, SetGpTp, RefsTo, DisasmFresh, CallersDecomp (fixed:
-now follows thunks of the target - the bug behind the fake wall).
-
-================================================================================
-ROUND 2 (2026-12-09, same day): task 0x3f decoded; the real display path; HAL fixed
-================================================================================
-Done on the glue-fixed, gp-resolved, fully-named program via the decompile dump
-(firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c + rg). Names below are now in
-tools/ghidra/names/crv-bcan.names.csv.
-
-A. SERIAL HAL (MEASURED, instruction level). serial_hal (0x8c344, was "uarta_driver") does
-   jmp [0x1b154 + ch*4]; every channel has its OWN handler and its OWN register block:
-     ch1 -> 0x8cb88  CSIB @0xFFFFFD90 (ports F408/F428..)
-     ch2 -> 0x8cd8c  CSIB @0xFFFFFDA0 (ports F412/F432..)
-     ch3 -> 0x8cfd8  CSIB @0xFFFFFDB0 (ports F40D/F42D..)
-     ch6-9 -> UARTA0-3 @0xFFFFFA00..A30
-   CORRECTS which-wire (2)"ch 2 FALLS THROUGH to ch 3": that came from a broken pre-glue
-   decompile; Ghidra's reconstructed switch even shows "case 2: break". Both are wrong.
-
-B. TASK 0x3f = RADIO TUNER CONTROLLER (not now-playing). MEASURED structure:
-   * Fed by Resona part functions via table 0x24104 (42 x {fn<<16|flag, handler, 0}):
-     f64 (one byte 1..8 -> code 0x0b, else 0x0d) and f69 (u16 + u8 -> code 0x17), both
-     gated on config byte 6 (FUN_000ccba8). Part = RN_Radio INFERRED (WinCE Tuner.exe is the
-     RN_Radio client; preset/tune meaning INFERRED; inside 0x3f a 16-bit value 0x2242 is
-     remapped to 0x2247 = 87.70 -> 87.75 MHz in 10 kHz units).
-   * Session protocol to the peer: frames "A5 A5 seq dir <ROM template len-5 bytes> sum",
-     templates [len16][cmd16]... cmds 0x82/0x45/0x47/0x4b/0x4d/0x41(lists of triples/pairs);
-     replies read back as a 13-byte header + 64-byte chunks into a 40-byte reply buffer;
-     states '8'..'R', '#'(0x23) = reply/complete, 0x1c = timeout from timer task 0x08.
-   * Transport: tuner_link_xfer -> RtosMsg dest 0x35 -> link35_* -> csib_fda0_engine ->
-     serial_hal ch2 -> CSIB @0xFFFFFDA0. Descriptor type 4/tag 0x2e = write, type 1/tag 0x2f
-     = read (command-then-read-back clocked link = an internal module, peer = tuner).
-
-C. THE DISPLAY (iMID) PATH, corrected:
-   RN_ExtDisp_* text (Phase3: iPod f5 -> code 0x2e, BTA f5 -> 0x23, ...) -> task 0x0b GADISP
-   -> gadisp_post/gadisp_post_cb (0x39678/0x39710) -> task 0x1d (task1d_display_link)
-   [MEASURED: 40+ call sites, 20-byte records from 6 line buffers 0x03fe4104..0x03fe4234,
-   plus short commands with completion callbacks] -> disp_link_process (0xa927c, 38-byte TX
-   slots @0x03ffd240) -> disp_frame_build (0xa7f60: own addr 0x100, dest 0x1ff broadcast or
-   0x100+n, length, checksum seed 0x8f = IEBus-style 12-bit addressing) -> disp_csib_xfer_*
-   (0xa74d8/0xa75bc/0xa773c/0xa7910) -> serial_hal ch3 -> CSIB @0xFFFFFDB0.
-   Grade: every hop MEASURED except disp_link_process -> disp_csib_xfer_* (same module, not
-   yet a traced edge) and "CSIB @FDB0 = the IEBus/GA-Net controller" (INFERRED from the
-   12-bit master/broadcast addressing; consistent with the uPD6708-class CSI interface).
-
-D. CORRECTION to ROUND 1 / artwork ROUNDs 5-8: task 0x35 + csib_fda0_engine is NOT the
-   GA-Net TX engine. ROUND 5 conflated HAL channel 2 with the 0xFDB0 block (FDB0 is ch3).
-   Task 0x35 carries the tuner session (0x3f), task 0x40's short frames and 0x1b. The
-   ganet* names were renamed link*/tuner* accordingly. Anything concluded about artwork from
-   "posters to task 0x35" must be re-done against GADISP -> task 0x1d.
-
-E. Task roles now: 0x04 clock, 0x0a MiconMsg/Resona RX router, 0x0b GADISP (display state
-   machine), 0x0e B-CAN service, 0x1d display transport (CSIB FDB0), 0x1f generic service
-   (code 6, 12-byte payload, own table @0x1f750), 0x35 module link (CSIB FDA0), 0x3f tuner,
-   0x40 link router (dest 0x1a or 0x35 by config).  StateTables now also matches the
-   "switchdataD" jump-table form (28 task tables).
-
-NEXT: artwork/text frame content = read task1d_display_link + disp_frame_build +
-disp_link_process in the dump (the frame header/payload layout is right there), and find how
-MiconMsg group 0x27 (USB artwork) reaches GADISP/0x1d.
+7. OPEN / NEXT
+   * Read task1d_display_link / disp_link_process / disp_frame_build in the decompile dump
+     for the on-wire iMID frame layout (header, addressing, payload, checksum).
+   * The hop disp_link_process -> disp_csib_xfer_* is same-module but not a traced edge.
+   * How MiconMsg groups missing from the routing table (0x27 artwork) reach the sub-CPU.
+   * PosterMap: 48 sites take dest from a stack-spilled parameter (dest=LD(0x10)); resolve
+     them via wrapper callers to complete the who-posts-to-whom graph.

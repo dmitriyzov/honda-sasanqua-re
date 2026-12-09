@@ -1,8 +1,8 @@
 # Phase 1 / E1 patch — report CarPlay as iPod (AV.exe source byte)
 
-Status 2026-12-08: **authored + assembler-verified stub bytes; one mechanical step (trampoline
-literal placement) open.** NOT yet flashed. Build/flash only with the recovery protocol below.
-All bytes verified with Ghidra's SH4 assembler (tools/ghidra/AsmSH4.java); hex shown
+Status: **authored; all bytes assembler-verified** (Ghidra's SH4 assembler,
+tools/ghidra/AsmSH4.java), including the trampoline literal via the pool-steal below.
+NOT yet flashed. Build/flash only with the recovery protocol below. Hex is shown
 little-endian as stored in the image, same as DisasmBytes output.
 
 ## Objective
@@ -32,7 +32,7 @@ audio-source state (a separate variable), so audio routing is expected intact. M
 INFERRED-safe; the first flash + SER_MSG.LOG / listen test confirms, SD-swap recovers.
 (If a copy is ever required, it needs a free RAM scratch addr — a separate find.)
 
-## Trampoline-literal problem and the SOLVED mechanism (pool-steal)
+## Trampoline literal: why a pool slot is stolen
 The AV cave (0xad048) is too far for a short branch from 0x60044, so the trampoline must load
 the cave address from a 4-byte literal within ~1 KB forward of the hook. VERIFIED there is NO
 free slot: FUN_00060038's pool (0x600bc..0x600d4) is full (7 used Ordinal/const pointers),

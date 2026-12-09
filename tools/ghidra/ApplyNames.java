@@ -19,6 +19,7 @@ public class ApplyNames extends GhidraScript { public void run() throws Exceptio
   DataTypeManager dtm = currentProgram.getDataTypeManager();
   DataTypeParser tp = new DataTypeParser(dtm, dtm, null, DataTypeParser.AllowedDataTypes.ALL);
   int ok = 0, bad = 0;
+  java.util.Map<ghidra.program.model.address.Address,String> named = new java.util.HashMap<>();
   for (String line : Files.readAllLines(Paths.get(getScriptArgs()[0]))) {
     if (line.isBlank() || line.startsWith("#")) continue;
     String[] c = line.split(",", 5);
@@ -32,6 +33,10 @@ public class ApplyNames extends GhidraScript { public void run() throws Exceptio
         case "fn": {
           Function f = getFunctionContaining(a); if (f == null) f = createFunction(a, null);
           if (f == null) throw new Exception("no function");
+          String prev = named.get(f.getEntryPoint());
+          if (prev != null && !prev.equals(name))
+            throw new Exception("COLLISION: " + a + " is inside " + f.getEntryPoint() + ", already named '" + prev + "' by an earlier row (use lbl for addresses inside a function)");
+          named.put(f.getEntryPoint(), name);
           f.setName(name, SourceType.USER_DEFINED);
           if (!cm.isEmpty()) f.setComment(cm);
           break; }

@@ -1,419 +1,100 @@
-USB/iPod album artwork -> iMID: the MiconMsg transport (how the image crosses)
-================================================================================
-2026-12-05 (Claude). Static analysis only; no firmware modified.
+USB/iPod album artwork -> iMID: what is known about the image path
+==================================================================
+Current state as of 2026-12-09. Static analysis only; no firmware modified.
 Binaries: MEF_extracted/fs/Windows/{MiconMsgLib.dll, Player.exe, Tuner.exe,
-  NEventWatcher.exe, NDeviceLib.dll}. Sub-CPU image analysis/MEF_sections/
-  SYS_INF_subcpu.bin. Confidence graded MEASURED / INFERRED / OPEN - keep honest.
+NEventWatcher.exe, NDeviceLib.dll}; sub-CPU image analysis/MEF_sections/SYS_INF_subcpu.bin.
+Grades: MEASURED / INFERRED / OPEN. Superseded reasoning is in git history.
 
-WHY THIS NOTE EXISTS (it corrects an earlier wrong conclusion)
-  An earlier pass (see DUET-Bridge-Option.txt, and the ga-net.md Q2 "no bus at all"
-  branch) concluded the artwork JPEG "never leaves the HU on any bus" because the
-  RN_ExtDisp now-playing path carries only a HasArtwork *boolean* (mask 0x20), not
-  image bytes. That reasoning was about the TEXT path only. It missed a SEPARATE,
-  dedicated image path. The owner pushed back with the right topology:
-    - On the 2015-16 display-audio setup the HEAD UNIT is the USB host, not the iMID.
-    - Honda manuals for 15-16 cars with a screen show the same album art on BOTH the
-      HU screen AND the iMID. Since there the iMID is NOT the USB host, it cannot
-      pull art from the phone itself -> the HU must push the image to the iMID.
-  So an image path from HU -> iMID (i.e. over GA-Net) MUST exist in this firmware.
-  It does. It is not the ExtDisp text path; it is a dedicated MiconMsg family.
+WHY AN IMAGE PATH MUST EXIST
+  On the 2015-16 display-audio setup the HEAD UNIT is the USB host, not the iMID, and the
+  Honda manuals show album art on both the HU screen and the iMID. The iMID cannot pull art
+  from the phone, so the HU must push it. The RN_ExtDisp now-playing TEXT path carries only a
+  HasArtwork boolean (mask 0x20), never image bytes - the image has its own message family.
 
-THE MECHANISM (MEASURED: these exact class symbols are in MiconMsgLib.dll)
-  "Micon" = the V850 sub-CPU (micro-controller). MiconMsgLib.dll defines the
-  main-CPU <-> sub-CPU message classes. The USB-artwork family:
+THE MESSAGE FAMILY (MEASURED - classes, wire ids and layout from MiconMsgLib.dll)
+  MiconMsg group 0x27 is the USB group (USBStatus*, USBKeyCmdInfo, and artwork). Artwork:
+    RequestUSBArtworkFormat       0x27/0x90  <->  USBArtworkFormatInfo        0x27/0x10
+    RequestUSBArtworkInformation  0x27/0x91  <->  USBArtworkInformationInfo   0x27/0x11
+    RequestUSBArtworkImage        0x27/0x92  <->  USBArtworkImageInfo         0x27/0x12
+                                                  USBArtworkImageInfoImage    0x27/0x12
+                                                  USBArtworkImageInfoData     0x27/0x12
+  (group/subid = obj+4/+5 set by each ctor; full map: tools/ghidra/CtorClass.java.
+   Request = 0x80|n, Info = n, as everywhere in MiconMsg.)
+  It is a 3-stage pull, Format -> Information -> Image, mirroring Apple's iAP artwork model
+  (iAP side in NEventWatcher: NApdADCLGetArtworkImageCommand, SEQArtworkImageResponse,
+  ArtworkImageAllocBinaryBuffer, GetArtworkImageDataSize).
+  The image is CHUNKED (USBArtworkImageInfoData methods): 256-byte message buffer = 5-byte
+  header + up to 251 payload bytes; serialize = header[5] + payload[length-5]. A 1-4 kB
+  thumbnail is ~5-20 chunks.
+  "USB" = iPod-over-USB and USB files (source ids 0x75 / 0x63, AV-AudioSource-ID-Table).
+  CarPlay emits no metadata on this HU today (see DESIGN-Output-CarPlay-As-iPod.txt).
 
-    MiconMsg_RequestUSBArtworkFormat         <-> MiconMsg_USBArtworkFormatInfo
-    MiconMsg_RequestUSBArtworkInformation    <-> MiconMsg_USBArtworkInfo
-                                                 MiconMsg_USBArtworkInformationInfo
-    MiconMsg_RequestUSBArtworkImage          <-> MiconMsg_USBArtworkImageInfo
-                                                 MiconMsg_USBArtworkImageInfoImage
-                                                 MiconMsg_USBArtworkImageInfoData
+NOT THE HU-OWN-SCREEN PATH (MEASURED)
+  Player.exe and Tuner.exe also have UIAV_WriteSharedMemoryJpegRequest / ...BitmapRequest:
+  the shared-memory handoff to the HU's own compositor (HMIManager / GraphicsService),
+  internal to the main CPU. Unrelated to the iMID.
 
-  This is a 3-stage pull protocol that mirrors Apple's own iAP artwork model
-  (GetArtworkFormat / GetArtworkInfo / GetArtworkImage - the iAP side is in
-  NEventWatcher: NApdADCLGetArtworkImageCommand, SEQArtworkImageResponse,
-  ArtworkImageAllocBinaryBuffer, GetArtworkImageDataSize; see
-  NEventWatcher-iAP2-Metadata-Trace.txt and NDeviceLib-TrackMetadata-Type-Trace.txt).
-  So the HU takes the artwork it fetched from the iPod/USB device over iAP and
-  RE-EXPOSES it to the iMID through the Micon link as Format -> Information -> Image.
+THE CHAIN
+  iPod/USB device -> HU main CPU (NEventWatcher ADCL artwork fetch)       [MEASURED names]
+  -> MiconMsg group 0x27 Format/Information/Image over SCIF to the sub-CPU [MEASURED ids,
+     transport INFERRED]
+  -> sub-CPU -> iMID over GA-Net                                          [OPEN, see below]
+  The 3-5 s text-first, art-later first paint the owner sees fits a chunked transfer over a
+  slow serial path (INFERRED; not a wire measurement).
 
-  The "USB" prefix = iPod-over-USB and USB audio files (source ids 0x75 iPod / 0x63
-  USB files, AV-AudioSource-ID-Table). This is exactly the iPod/USB/CD-mode case the
-  owner asked about - NOT CarPlay (CarPlay emits no track metadata at all on this HU;
-  separate problem, see crv-duet-metadata-source-gap).
+SUB-CPU SIDE: WHAT IS KNOWN (see SubCPU-RTOS-Dispatch-Map.txt)
+  * The iMID display path is GADISP (task 0x0b) -> task 0x1d -> disp_frame_build (IEBus-style
+    12-bit addressing, own 0x100, dest 0x1ff/0x100+n) -> serial_hal ch3 -> CSIB @0xFFFFFDB0.
+    That is where artwork must leave the sub-CPU if it goes to the iMID.
+  * Group 0x27 is NOT in the sub-CPU MiconMsg routing table @0x18880 (which covers groups
+    11 12 13 21 22 23 24 2a 31 39 3a 51 53 55 56 57 59 5a 60 61 67 68 69 6b 71). How the
+    sub-CPU receives 0x27 is OPEN (another dispatch path, or not handled by this build).
+  * PITFALL: on the V850 the byte values 0x27/0x12 are heavily overloaded (display-state
+    codes, source-id selectors in FUN_00044dc4 / FUN_00041960). A raw-constant search does
+    not find the artwork receiver.
+  * PITFALL: task 0x35 / csib_fda0_engine (CSIB @0xFFFFFDA0) is the radio-tuner/module link,
+    not GA-Net. Its content-agnostic, type-tagged descriptor transport looks like a generic
+    bus engine but carries task 0x3f's tuner session and task 0x40/0x1b frames.
 
-THE FULL CHAIN (INFERRED where noted; the endpoints are MEASURED)
-  iPod/USB device
-    -> HU main CPU: iAP/file artwork fetch (NEventWatcher ADCL sequencer; binary
-       buffer; size negotiation InitArtworkDataSize / GetArtworkImageDataSize)   [MEASURED names]
-    -> MiconMsg USBArtwork Format/Information/Image/Data over the SCIF link
-       (SUBCPU_SCIF.dll) to the V850 sub-CPU                                     [MEASURED names, transport INFERRED]
-    -> sub-CPU relays onto GA-Net (IEBus) to the iMID                            [INFERRED: GA-Net is the iMID's only image-capable data bus]
+THE GA-Net MiconMsg FAMILY (GaNet-MiconMsgLib-and-BusAgnostic.txt)
+  MiconMsgLib also has MiconMsg_GaNet*: GaNetKeyCmd, GaNetSlaveInfo/SystemInfo/
+  RequestGaNetSlaveSystem, GaNetStatus, and MiconMsg_GaNetDataInfo (a generic opaque GA-Net
+  data frame). Whether artwork chunks are wrapped in GaNetDataInfo or re-framed inside the
+  sub-CPU is OPEN.
 
-  NB this is a DIFFERENT channel from the now-playing TEXT, which goes
-  RN_ExtDisp_iPod f5 (part 0x3d) -> RN_GADISP. Text and image are two paths.
+CARPLAY-AS-iPod: WOULD THE IMAGE COME ALONG? (for Phase 2 of the masquerade)
+  Q1 - Does the HU already fetch CarPlay artwork? YES, INFERRED-strong. NEventWatcher's
+    artwork fetch is a generic ADCL command, not iAP-version-gated: FUN_00231348
+    (SeqGetArtworkImageRequest handler) builds a 0x20-byte request (opcode 0x14, carrying
+    format + index from the format object at +0x10..+0x1c) and sends it via the ADCL
+    transport; there is no iAP1/iAP2 branch, and CarPlay (iAP2) runs the same
+    StartNowPlaying -> GetTrackInfo -> HasArtwork -> GetArtworkImage sequence (shared class
+    NVideoPlayerDeviceDShowIPodCarPlay). Not proven: that the sequencer's state table
+    enables the artwork branch for a projection source. The request carries the wanted
+    format/size, so art can be fetched at the iMID's format (little or no transcode).
+  Q2 - Can Player's producer be fed from a non-iPod source? PARTIAL. Player has its own
+    AVMsg_USBArtworkImageInfoData / ...Image (vtables 0x352ed0 / 0x34cd08; producer sites
+    ~0x54108/0x54290 indirect-call thunks, ~0x1dc50 a factory); the source binding was not
+    decompiled. Not gating: a bridge can answer the 0x27 pull itself.
+  Effort on top of the text masquerade: roughly doubles it but is bounded - a stateful pull
+  responder (Format -> Information -> Image), chunking into 5+251-byte frames, routing
+  CarPlay art bytes out of NEventWatcher, and answering as "iPod" only while CarPlay is
+  active and Player's iPod source is idle. Risk: if the sequencer does not fetch art for a
+  projection source, the fetch must be triggered too.
 
-  NOT the HU-own-screen path: Player.exe and Tuner.exe each have
-  UIAV_WriteSharedMemoryJpegRequest / ...BitmapRequest - that is the generic
-  shared-memory handoff to the HU's OWN screen compositor (HMIManager /
-  GraphicsService), internal to the main CPU. Do not confuse it with the iMID path.
-  (MEASURED: both classes present in Player.exe and Tuner.exe.)
-
-WHY THE 3-5 s DELAY FITS (owner's observation, perceived not measured)
-  A real album-art thumbnail is ~1-4 kB. The Micon link + GA-Net (IEBus mode 0,
-  ~250-350 B/s sustained) plus the Format->Info->Image request round-trips give a
-  multi-second first-paint, text-first then art. 3-5 s is consistent with a chunked
-  small-thumbnail transfer, and is LONGER than a same-CPU shared-memory draw would
-  be - which is itself evidence the image is crossing a slow serial/IEBus path, not
-  being drawn locally. (INFERRED, consistent; not a measurement of the wire.)
-
-WHAT THIS IS NOT YET (OPEN - needs a MiconMsgLib.dll + sub-CPU decompile)
-  * Message IDs (numeric codes) for each of the 9 classes. Needed to (a) find the
-    sub-CPU handlers and (b) line up against a GA-Net capture. NOT yet extracted.
-  * Field layout of USBArtworkImageInfoData: the chunking (offset / total-size /
-    chunk-len), and whether the payload is JPEG bytes or a raw/encoded bitmap.
-    USBArtworkFormatInfo likely carries the agreed WxH + pixel/encoding format.
-  * DIRECTION: who issues the Request. IEBus is polled, so the likely model is the
-    iMID/sub-CPU polls (Request*) and the HU answers (*Info). Not proven.
-  * Whether this family is ACTIVE on this unit or gated by variant/coding (the HU is
-    driving a 2012-14 DUET-era iMID, not the 15-16 display-audio iMID these messages
-    were written for; the DUET iMID may not speak this GA-Net artwork protocol).
-  * The sub-CPU receive+relay functions (MiconMsg USBArtwork handlers -> GA-Net TX).
-    The sub-CPU bin shows only the ASCII "RN_GADISP"; MiconMsg handling is by numeric
-    ID, so these must be found by ID, not string.
-
-HOW TO CLOSE IT (bounded, NOT the RTOS-wall reconstruction)
-  1. Import MiconMsgLib.dll into Ghidra (SH4). Decompile the 9 USBArtwork classes'
-     ctors / Pack / UnPack / GetMsgID to recover: message IDs, field layout, and the
-     ImageInfoData chunk structure. This is self-contained (a message-definition lib).
-  2. With the IDs, grep the sub-CPU image for those constants to find the receive
-     handlers and follow them to the GA-Net framed engine (0xa5xxx, CSIB ch2).
-  3. Cross-check against a real GA-Net capture (Track A): the artwork transfer will
-     be the big sustained burst right after a track change, distinct from the small
-     text frames.
-
-================================================================================
-ROUND 2 (2026-12-05, same day): decompiled MiconMsgLib.dll - structure + IDs
-================================================================================
-Imported MiconMsgLib.dll (SH4 PE, 659 KB) into a NEW Ghidra project crv-wince
-(separate from the V850 crv-bcan). Walked MSVC RTTI by raw memory scan (Ghidra's
-reference DB misses undefined pointers): name string -> TypeDescriptor(name-8) ->
-BaseClassDescriptor / ClassHierarchyDescriptor -> CompleteObjectLocator (pTD@+0xC,
-pCHD@+0x10) -> vftable (= word after the slot that points to the COL) -> ctor
-(code whose literal pool holds the vftable VA). Scripts: RttiWalk.java (new),
-FindValue.java, DumpPtrs.java, DisasmRange.java, DecompAt.java (all committed under
-tools/ghidra/). Addresses are for THIS build of MiconMsgLib.dll.
-
-VFTABLES / CLASSES located (MEASURED):
-  USBArtworkFormatInfo       TD 41a22c00  COL 41a0224c  vftable 419e8dbc
-  USBArtworkImageInfoImage   TD 41a22d18  COL 41a02428  vftable 419e8e50
-  USBArtworkImageInfoData    TD 41a28ed8  COL 41a0a55c  vftable 419f1d68
-
-MESSAGE ID = 3 header bytes set by each ctor right after the vtable ptr, at object
-offsets +4/+5/+6 (MEASURED, read from the ctor disassembly):
-  group(+4)  subid(+5)  (+6)
-  0x27       0x10       0x00   <- USBArtworkFormatInfo   ctor FUN_419b7058
-  0x27       0x12       0x00   <- USBArtworkImageInfoImage ctor FUN_419b7378
-  0x27       0x12       0x00   <- USBArtworkImageInfoData ctor FUN_419ddba0
-  => The USB-artwork MiconMsg GROUP is 0x27. subid 0x10 = format, 0x12 = image.
-     Image and ImageData share 0x27/0x12 (two representations of the same wire msg:
-     the Image descriptor + its raw-byte Data payload). INFERRED-strong that
-     {group,subid} = {0x27,0x12} is the on-wire SCIF transport id; it is a
-     class-specific constant shared across the artwork family, exactly a
-     {category,id} message tag.
-
-IMAGE IS CHUNKED (MEASURED from USBArtworkImageInfoData methods; object layout
-  +0x8 work ptr, +0xC buffer base, +0x10 length, +0x14 capacity):
-  - Init/reset  FUN_419dd988: allocate 0x100 (256) bytes; buf[0]=1; length=5;
-    capacity=256. => the message buffer is 256 bytes: a 5-BYTE HEADER + up to 251
-    bytes of image payload.
-  - SetData(ptr,size) FUN_419dd9d4: alloc (>=5), memcpy size bytes, length=size.
-  - Serialize  FUN_419dd944: emit the 5 header bytes, then memcpy (length-5) payload
-    bytes. So on the wire = header[5] + payload[length-5].
-  - GetSize  FUN_41996128: returns length (+0x10).
-  => A 1-4 kB thumbnail is sent as ~5-20 of these 256-byte chunks. With the
-     Format->Info->Image request round-trips over the slow SCIF+GA-Net path, that
-     is a clean fit for the owner's perceived 3-5 s first-paint.
-
-WHAT IS NOW SETTLED vs the ROUND 1 open items:
-  [CLOSED] the message family + group id (0x27) + the image chunk layout.
-  [STILL OPEN - THE decisive one] whether the V850 sub-CPU RELAYS group 0x27 onto
-     GA-Net. ROUND 1/2 confirm HU-mainCPU -> HU-subCPU (MiconMsg over SCIF). The
-     subCPU -> GA-Net leg is NOT yet traced. This is exactly the owner's question
-     ("has it been confirmed on GA-Net?") and the answer is still NO.
-  [STILL OPEN] direction (who issues Request*); inferred sub-CPU/iMID polls, HU
-     answers with *Info (fits IEBus polling), not proven.
-  [STILL OPEN] whether this is active driving the 2012-14 DUET-era iMID on THIS car.
-
-NEXT STEP (decisive): in the V850 image (crv-bcan), hunt the receiver/dispatch for
-  MiconMsg group 0x27 and follow it to a TX peripheral. The 0x27/0x12 constants are
-  the concrete anchor that ROUND 1 lacked. If it lands on the 0xa5xxx framed engine
-  (CSIB ch2) or an external-IEBus-chip feed, that CONFIRMS artwork-on-GA-Net; if it
-  lands on a UART or dead-ends at the RTOS wall, it stays inferred. A real GA-Net
-  capture (Track A) remains the independent confirmation: artwork = the big
-  sustained burst right after a track change.
-
-================================================================================
-ROUND 3 (2026-12-05, same day): V850 sub-CPU search for the 0x27 receiver -> GA-Net
-================================================================================
-Searched the V850 image (crv-bcan) for the artwork group. FindFuncsWithConstants
-over all 10519 functions: 23 reference both 0x27 and 0x12. Read the clearest
-candidates (FUN_00044dc4, FUN_00041960, FUN_00040b48). RESULT: they are the iMID
-DISPLAY-STATE MACHINE, not the MiconMsg artwork receiver:
-  - FUN_00044dc4 maps (context,sub,sourceID) -> a display-state code 1..7 and calls
-    thunk_FUN_00057b7e(state). The uVar6 switch is the AUDIO SOURCE ID table
-    (0x75 iPod, 0x63 USB, 0x76 BT, 0xf3 CarPlay - AV-AudioSource-ID-Table). 0x27
-    here is a compare-set SELECTOR, not the artwork group.
-  - FUN_00041960 computes a screen/telop code (via thunk_FUN_00042434(0x27)) and
-    writes it to a row of gp display globals (gp-0x1405c/-0x14040/...). 0x12/0x27
-    are screen codes here.
-  => On the V850 the bytes 0x27/0x12 are OVERLOADED (display-state codes + source
-     IDs), unrelated to the MiconMsg artwork {group,subid}. A raw-constant search
-     therefore CANNOT isolate the artwork transport receiver, and none of the 23
-     hits is the 0xa5xxx GA-Net framed engine.
-
-WHERE THAT LEAVES THE DECISIVE LEG (honest):
-  - MEASURED: HU main CPU -> HU sub-CPU (Micon) artwork transfer, group 0x27,
-    image chunked (ROUND 2). This is a path SEPARATE from the HU-own-screen
-    shared-memory JPEG/bitmap, so the Micon receives the image for a DIFFERENT
-    display than the HU screen.
-  - INFERRED (elimination, upgraded from ROUND 1): the Micon's image-capable output
-    to the iMID is GA-Net (the display-audio iMID's only image-capable data bus;
-    B_CAN measured empty + too narrow; DUET "not used"). So artwork -> GA-Net is a
-    reasonable inference now that the Micon is confirmed to receive the image.
-  - NOT traced, and now judged UNLIKELY to be closable by static RE: a V850 TX
-    instruction that puts group-0x27 artwork bytes on GA-Net. Reasons: (a) the
-    MiconMsg receive dispatch on the V850 isn't a simple 0x27 compare (jump table /
-    combined code / RTOS mailbox), and climbing from the 0xa5xxx framed engine
-    dead-ends at thunks (the RTOS wall); (b) the uPD6708 external-IEBus-chip caveat
-    (ROUND 4 of the which-wire note): if GA-Net framing is in that chip, the V850
-    only ever "writes command bytes to a serial port" and the wire format is not in
-    this image at all.
-
-CONCLUSION FOR THE OWNER'S QUESTION ("confirmed on GA-Net?"): still NO - it is a
-  strong inference, not a traced edge, and static RE is not the efficient way to
-  close it. The IN-CAR CAPTURE is the confirmation: with iPod/USB playing, the
-  artwork is the big sustained burst on A11/A27 right after a track change (the
-  text frames are small). That both confirms the bus AND yields the on-wire format.
-
-RECONCILE WITH THE GaNet MiconMsg FAMILY (GaNet-MiconMsgLib-and-BusAgnostic.txt)
-  A parallel analysis found a SECOND MiconMsg family in the SAME DLL: MiconMsg_GaNet*
-  = GaNetKeyCmd(Issue), GaNetSlaveInfo/_SystemInfo/_RequestGaNetSlaveSystem (slave
-  enumeration), GaNetStatus/_RequestGaNetStatus (link), and MiconMsg_GaNetDataInfo
-  (a GENERIC OPAQUE GA-Net DATA FRAME). That family is the main CPU's EXPLICIT view
-  of GA-Net (keys in, slave enum, status, one generic data pipe); it has no track/
-  char type, so structured text does not live there.
-  The two families likely compose: USBArtwork* (this note) is the typed artwork
-  content + chunking; the GaNet* family is the explicit GA-Net link, and
-  MiconMsg_GaNetDataInfo is the plausible generic carrier that puts the artwork
-  chunks (or the sub-CPU's re-framing of them) onto the physical bus. OPEN: whether
-  artwork chunks are wrapped into GaNetDataInfo vs. re-framed entirely inside the
-  sub-CPU/external IEBus chip. Either way, the EXISTENCE of an explicit main-CPU
-  GA-Net data pipe strengthens (does not yet prove) artwork-on-GA-Net.
-
-================================================================================
-ROUND 4 (2026-12-05): would a CarPlay-as-iPod masquerade also carry the IMAGE?
-================================================================================
-Imported Player.exe + NEventWatcher.exe (SH4) into crv-wince. Two questions for a
-"masquerade CarPlay as iPod" patch that sends BOTH text and artwork to the iMID:
-
-Q1 - does the HU already FETCH CarPlay's artwork image?  ANSWER: YES (INFERRED-strong).
-  NEventWatcher's artwork fetch is a GENERIC ADCL (Apple Device Control Layer) command,
-  NOT iAP-version-gated. FUN_00231348 (NEventWatcher) = the SeqGetArtworkImageRequest
-  handler: it __RTDynamicCasts the generic now-playing/track object, builds a 0x20-byte
-  request (opcode 0x14, carrying FORMAT + index fields read from the format object at
-  iVar8+0x10/+0x14/+0x18/+0x1c), and sends it to the device via the ADCL transport
-  (PTR_FUN_002314f8(0,1,req,0x20)). No iAP1-vs-iAP2 branch anywhere in it. CarPlay
-  (iAP2) runs the SAME ADCL StartNowPlaying -> GetTrackInfo -> (fnSeqGetTrackInfo
-  HasArtworkWait) -> GetArtworkImage sequence; there is even a shared device class
-  NVideoPlayerDeviceDShowIPodCarPlay. So when a CarPlay track HasArtwork, the HU
-  issues the artwork-image request the same way it does for a classic iPod. The art
-  BYTES therefore exist inside the HU (NEventWatcher) for CarPlay. NOT 100% proven:
-  that the sequencer's state transitions ENABLE the artwork branch for a projection
-  source (no gating found, architecture is unified - but the state table itself was
-  not decompiled). IMPORTANT: the request carries the format/size the HU wants, so
-  art can be fetched AT the iMID's required format -> little/no transcode needed.
-
-Q2 - is Player's USBArtwork producer feedable from a non-iPod source?  PARTIAL.
-  Player.exe has its own AV-layer classes AVMsg_USBArtworkImageInfoData / ...Image
-  (vtables 0x352ed0 / 0x34cd08; producer sites ~0x54108/0x54290 are indirect-call
-  thunks, ~0x1dc50 a factory). I could NOT cleanly decompile the producer's source-
-  binding (SH4 function boundaries at these literal-pool sites fought auto-analysis).
-  BUT this is NOT the gating question, because the wire format is already decoded
-  (ROUND 2): group 0x27, Format->Info->Image PULL protocol, image chunked 5-byte
-  header + <=251 payload bytes / 256-byte buffer. So a bridge can ANSWER the sub-CPU's
-  USBArtwork pull requests itself, without reusing Player's internal producer.
-
-EFFORT ESTIMATE (image ON TOP OF the text masquerade):
-  Baseline text masquerade (already scoped, Radio-Side-Injection-Analysis.txt
-  Option C1): fill RN_ExtDisp_iPod f0/f2/f5 from CarPlay fields, answer GADISP's
-  f1/f3/f4 field polls, + the sub-CPU "CarPlay -> display state 7" patch. MODERATE.
-  Adding the IMAGE is the more complex half and roughly DOUBLES the bridge, but it is
-  BOUNDED (not open-ended), because:
-   - the art bytes already exist in the HU (Q1) - no new artwork-fetch to build;
-   - the wire format is decoded (ROUND 2) - no protocol RE left;
-   - the fetch is format-parameterized (Q1) - request CarPlay art at the iMID's size,
-     so likely NO image transcode/resize/re-encode.
-  What the image specifically ADDS over the text:
-   1. A STATEFUL PULL-RESPONDER: answer RequestUSBArtworkFormat (report the format),
-      RequestUSBArtworkInformation, then stream RequestUSBArtworkImage as chunks.
-      (Text is a stateless field push; image is request/response with sequencing.)
-   2. CHUNKING: split the JPEG into 5B-header + <=251B frames, feed at the pull cadence.
-   3. SOURCING: route CarPlay's artwork bytes out of NEventWatcher to the responder
-      (same forwarding gap as the text - CarPlay data stays in NEventWatcher today).
-   4. CONSISTENCY/OWNERSHIP: answer as "iPod" only while CarPlay is active + Player's
-      iPod source idle, so Player (the real USBArtwork owner) does not race on the bus.
-  RISK that could inflate it: if the sequencer does NOT actually fetch art for a
-  projection source (the unproven part of Q1), you must also trigger the fetch -> a
-  bigger job. Cheapest way to retire that risk is not more static RE but a LOG/live
-  check (does the HU request artwork over iAP2 during CarPlay?) or the in-car GA-Net
-  capture (is there any artwork burst at all on CarPlay today? - we expect none,
-  since nothing is forwarded, but it confirms the fetch-vs-forward split).
+OPEN (in order)
+  1. How group 0x27 reaches the sub-CPU's GADISP / task 0x1d path (it is not in the 0x18880
+     routing table). Read task1d_display_link / disp_link_process / disp_frame_build in the
+     decompile dump for the frame layout, then look for a second dispatch path for 0x27.
+  2. The on-wire artwork frame format to the iMID. A GA-Net capture after a track change
+     (artwork = the big sustained burst; text frames are small) confirms the bus and gives
+     the format in one go.
+  3. Whether this is active when driving the owner's DUET-era iMID at all.
 
 CROSS-LINKS
-  docs/notes/GaNet-MiconMsgLib-and-BusAgnostic.txt  (the MiconMsg_GaNet* family +
-    bus-agnostic WinCE finding - the explicit GA-Net link this note composes with)
-  honda-imid-duet-re/reference/ga-net.md  (Q2 "where does artwork come from" - this
-    note ANSWERS the HU-is-host branch: HU pushes it via MiconMsg over GA-Net)
-  honda-imid-duet-re/docs/notes/GA-Net-HANDOFF.txt  (capture; add artwork burst note)
-  docs/notes/SubCPU-DisplayTask-0x1d-which-wire.txt  (the text/now-playing path)
-  docs/notes/DUET-Bridge-Option.txt  (the earlier "artwork never leaves HU" claim -
-    now corrected: that was the TEXT path; the image has its own MiconMsg family)
-  analysis/NEventWatcher-iAP2-Metadata-Trace.txt, NDeviceLib-TrackMetadata-Type-Trace.txt
-  memories: crv-ganet-is-the-text-bus, crv-ga-net
-
-================================================================================
-ROUND 5 (2026-12-08): GA-Net TX ENGINE IDENTIFIED from firmware (V850 fully disasm)
-================================================================================
-The V850 is now FULLY disassembled (crv-bcan, tools/ghidra/DisasmAllV850.java), which
-ROUND 3 lacked. Re-ran the ROUND 3/4 lead (the 0xa5xxx framed engine on CSIB) and
-LOCATED it - a matched PAIR of identical framed-serial TX state machines:
-  FUN_000a6664 = CSIB CHANNEL 1 engine (calls UART-HAL thunk FUN_0008c39a(1, op, ...))
-  FUN_000a5378 = CSIB CHANNEL 2 engine (calls FUN_0008c39a(2, op, ...))   <- GA-Net cand.
-(ROUND 3 narrowed GA-Net/IEBus to CSIB ch2 @0xFFFFFDB0, so FUN_000a5378 is the GA-Net
-TX candidate; ch1 FUN_000a6664 is its twin, a second inter-module serial.)
-PROTOCOL (MEASURED from the state machine), per frame:
-  - state1: send a HEADER buffer byte-by-byte via HAL op 9 (send data byte), index <
-    header-len; when done -> state3, and emit a COMMAND byte via HAL op 0x10
-    (op 0x10 = "send command", distinct from op 9 = "send data").
-  - state3: send a DATA buffer byte-by-byte via op 9 (len from a 2nd length field);
-    when done -> state4, emit another command byte (op 0x10, with a 0/1 selector).
-  - state4: send 0xff terminators (op 9); -> state5.
-  - state5: READBACK loop via HAL op 0xb (read RX byte) into a response buffer = the
-    per-transfer ACK/response read.
-  => command/data STROBE distinction (op 0x10 vs op 9) + per-transfer ACK readback
-     (op 0xb) is exactly the shape of a uPD6708-class IEBus controller interface
-     (CMR command vs data FIFO + status/ACK). STRONGLY consistent (not yet proven) with
-     GA-Net = IEBus via an external uPD6708-class chip on CSIB ch2.
-WHY THIS MATTERS FOR ARTWORK: the engine is CONTENT-AGNOSTIC - it ships two arbitrary
-  byte buffers (header + data) of caller-set lengths. So a large artwork chunk CAN ride
-  the SAME GA-Net TX engine as text; nothing in the TX path is text-only. This REVISES
-  the ROUND 3 "need the car" conclusion: the GA-Net TX engine IS in the firmware and is
-  image-capable. (addresses are this build of SYS_INF_subcpu.bin in crv-bcan.)
-STILL OPEN (honest): (a) that CSIB ch2 is physically GA-Net vs another inter-module link
-  (the twin on ch1 shows there are >=2 such links) - a parts-teardown (uPD6708 near the
-  GA-Net pins) or a capture settles it; (b) that ARTWORK specifically is submitted to
-  this engine - the submitter sets the engine control block (gp-0x3ac8 state, gp-0x3acc/
-  gp-0x3ad0 buffers, gp-0x3ad8 command) but those gp-relative writers aren't resolvable
-  by scalar scan (Ghidra models gp-disp as symbols, gp base unknown) and the pumping
-  caller is behind the RTOS mailbox. (c) the command-byte VALUES (uPD6708 CMR nibbles
-  0x0-0x7) - held in gp-0x3ad8, set by the submitter, not a literal in the engine.
-NEXT STATIC IDEAS (not yet done): resolve the gp base (from startup gp-init) so the
-  gp-0x3acc/0x3ad0/0x3ad8 writers become findable -> that yields the submitter (who may
-  handle both small text and bulk image) AND the command nibbles; also decompile the
-  CSIB HAL op-0x10 case to see exactly how the command byte hits the chip.
-
-================================================================================
-ROUND 6 (2026-12-08): GA-Net TX SUBMITTER found; it is GENERIC/type-tagged
-================================================================================
-NOTE on method: resolving gp-relative WRITERS needed no gp absolute value - ScanStoreDisp
-matches the gp-disp scalar directly (earlier "nothing found" was an arg-passing bug:
-ScanStoreDisp takes ONLY numeric args, prints to the log; never pass it an outfile).
-Writers of the ch2 engine control block (gp-0x3ac8 state etc.) found:
-  FUN_000a4f66 @0xa4f70 sets state=1 (START A FRAME)  <- THE SUBMITTER
-  FUN_000a50fe / FUN_000a51fc = the engine's own state transitions (state 3/6..).
-SUBMITTER FUN_000a4f66(msg) - MEASURED: copies a 0x18-byte frame descriptor from
-  *(msg+0xc), reads a TYPE/count byte (-> gp-0x3abe, value 1..5), and from the type sets
-  up to THREE buffer segments (ptr+len): header (gp-0x3acc/len gp-0x3ac2), data
-  (gp-0x3ad0/len gp-0x3ac4), extra (gp-0x3ad4/gp-0x3ac6); then state=1 + kick
-  (thunk_FUN_ram_000a50c4). => the GA-Net TX is a GENERIC, TYPE-TAGGED, up-to-3-segment,
-  content-agnostic transmitter. A chunked artwork frame (large data segment) fits it the
-  same as a small text/status frame; NOTHING here is text-only.
-WALL (honest): FUN_000a4f66's callers dead-end at a thunk (thunk@0xa4f64 -> 0xa5040 ->
-  0xa4f66) with NO data-table refs -> the frame SOURCES are posted via the RTOS mailbox,
-  not statically linked. So "which TYPE value = artwork" and "is a type actively used for
-  artwork" are NOT resolvable by the call graph. The frame descriptor is built by a poster
-  behind the mailbox (candidate enqueue FUN_000d284c(task,group,msgid,buf,len) per the
-  which-wire note).
-NET (firmware-only, honest): the GA-Net TX path is now FULLY identified end-to-end
-  (submitter FUN_000a4f66 -> engine FUN_000a5378 -> CSIB ch2 -> chip) and PROVEN generic/
-  image-capable. What firmware alone still cannot show: that artwork is actually submitted
-  (type value + poster behind the RTOS mailbox). To close that: crack the mailbox (find
-  the GA-Net-task posters via the enqueue FUN_000d284c), OR a bus capture. This is a far
-  stronger position than ROUND 3's "walled, need the car": the only true unknown is now the
-  mailbox poster, not the whole TX path.
-
-================================================================================
-ROUND 7 (2026-12-08): full GA-Net TX path traced; the WALL is precisely located
-================================================================================
-Chased the posters from the submitter down. COMPLETE GA-Net TX PATH (all MEASURED):
-  <poster> --(RTOS post via CTBP/fn-ptr dispatch: THE WALL)--> enqueue FUN_000cced8
-  (3 ring queues; message[0]&0xff = DEST id -> table LAB_ram_00022390[dest] picks the
-  queue; message is 0x10 bytes: [0]=dest/flags, [2]=type byte, [3]=0x18-byte descriptor
-  ptr) --> GA-Net TX task body FUN_000a4b72 (loops; type 5 at *(msg+2) is SPECIAL-cased
-  -> FUN_000a4932; else normal) --> submitter FUN_000a4f66 (type 1-5, up to 3 buffer
-  segments) --> byte-pump engine FUN_000a5378 (CSIB ch2, op9 data / op0x10 cmd / op0xb
-  ACK) --> uPD6708-class chip --> GA-Net/IEBus.
-THE WALL, precisely: the enqueue (FUN_000cced8), the post API (FUN_000cd1be) and the
-  submitter (FUN_000a4f66) EACH have exactly ONE caller, and it is a single-caller THUNK
-  (0xcced4 -> FUN_000cd1be -> 0xcd1c2 -> FUN_000cced8 ; 0xa5040 -> FUN_000a4f66). The
-  actual POSTERS reach these only through the RTOS's CTBP/function-pointer mailbox
-  dispatch, which Ghidra cannot follow statically (confirmed from 3 independent
-  directions). This is the same severance the which-wire note called out - now pinned to
-  sit BETWEEN the posters and the enqueue. callt was already shown (which-wire R3) to be
-  compiler glue, not this dispatch.
-SO, HONESTLY: static RE has now mapped the ENTIRE GA-Net TX path and the message/
-  descriptor CONTAINER format, and shown it is generic/type-tagged/content-agnostic/
-  image-capable. What static RE CANNOT give (behind the wall): (a) which poster/type value
-  carries artwork, (b) the artwork FRAME CONTENT format (type# + the image descriptor's
-  segment layout). Those two need a bus CAPTURE (definitive) or a dedicated RTOS fn-ptr
-  mailbox-table reconstruction (hard; callt-glue already ruled out, so it means resolving
-  the runtime function-pointer tables).
-CONSEQUENCE FOR THE PATCH (Phase 2 artwork): we do NOT need to find the stock artwork
-  poster to TRANSMIT - we know the submitter (FUN_000a4f66) + container format, so our
-  patch could submit image chunks through this same GA-Net TX. But we DO still need the
-  artwork frame-content format (type# + descriptor layout) that the DUET/GA-Net iMID
-  expects, and that is exactly what the wall hides -> a capture (artwork burst after a
-  track change) is the efficient way to get it. This is the one genuine "need the car"
-  item left for artwork, and it is now narrow and well-defined (not "the whole path").
-
-================================================================================
-ROUND 8 (2026-12-09): THE "RTOS WALL" WAS A TOOLING ARTIFACT - posters are static
-================================================================================
-ROUND 7's wall does not exist. The post API is reached through the thunk @0xcced4
-(thunk_FUN_ram_000cd1be), which has 169 DIRECT static callers. CallersDecomp.java only
-expanded thunks in the wrong direction, so it reported "one caller". (Fixed 2026-12-09.)
-Full RTOS model (message layout, dest->handler table, central dispatcher, per-task
-state x event tables, MiconMsg routing table) is in SubCPU-RTOS-Dispatch-Map.txt.
-Posts to the GA-Net TX task (dest 0x35), all code 0x3 "send frame", come from only:
-  src 0x40 (GA-Net router; FUN_000c06f4/c0a98/c0c20/c0d30): short status/command frames
-            and a ROM-templated 7-byte status record; routes to dest 0x1a OR 0x35 by a
-            config flag (FUN_000cca84) - candidate for the DUET-vs-GA-Net split (INFERRED)
-  src 0x3f (FUN_0010425c / FUN_00105198): 64-byte and 13-byte blocks (@gp+0x6295,
-            @gp+0x6288) - text-field-sized; prime candidate for the now-playing sender
-  src 0x1b (FUN_0009ff9e): caller-supplied block (descriptor tag 0x2e)
-NEXT for artwork/text: resolve the 48 wrapper sites whose dest is a stack-spilled param
-(PosterMap shows dest=LD(0x10)), and decompile task 0x3f's producers to see what text/
-image buffers they ship. The artwork frame-content question is now a static question again.
-
-================================================================================
-ROUND 9 (2026-12-09): ROUNDs 5-8 followed the WRONG serial engine - correction
-================================================================================
-FUN_000a5378 ("CSIB ch2 engine", "GA-Net TX candidate") drives serial_hal channel 2 =
-CSIB @0xFFFFFDA0, not 0xFDB0 (that is channel 3). Its task (0x35) carries the radio-tuner
-session protocol (task 0x3f) and task 0x40/0x1b frames. The iMID display path is GADISP
-(task 0x0b) -> task 0x1d -> disp_frame_build (IEBus-style 0x100/0x1ff addressing) ->
-serial_hal ch3 -> CSIB @0xFFFFFDB0. So ROUND 5's "GA-Net TX engine identified" and ROUND 7's
-"full GA-Net TX path" describe the tuner/module link. The MiconMsg 0x27 -> sub-CPU leg
-(ROUNDs 1-4) is unaffected. Re-trace artwork from GADISP/task 0x1d. Details:
-SubCPU-RTOS-Dispatch-Map.txt ROUND 2.
+  SubCPU-RTOS-Dispatch-Map.txt (sub-CPU tasks, display path), GaNet-MiconMsgLib-and-
+  BusAgnostic.txt, DESIGN-Output-CarPlay-As-iPod.txt, honda-imid-duet-re reference/ga-net.md
+  and docs/notes/GA-Net-HANDOFF.txt, analysis/NEventWatcher-iAP2-Metadata-Trace.txt,
+  NDeviceLib-TrackMetadata-Type-Trace.txt. RTTI addresses for the artwork classes (this
+  build): FormatInfo vftable 0x419e8dbc, ImageInfoImage 0x419e8e50, ImageInfoData
+  0x419f1d68; chunk methods Init 0x419dd988, SetData 0x419dd9d4, Serialize 0x419dd944.

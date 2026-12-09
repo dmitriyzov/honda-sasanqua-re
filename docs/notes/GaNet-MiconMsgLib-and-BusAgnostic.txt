@@ -1,16 +1,13 @@
 GA-Net in the HU firmware, and why the WinCE side is bus-agnostic
 =================================================================
-2026-12-05 (Claude). Static analysis only; no firmware modified.
+Current state as of 2026-12-09. Static analysis only; no firmware modified.
 Binary: MEF_extracted/fs/Windows/MiconMsgLib.dll
 
-WHY THIS NOTE
-  Owner captured CAN while the HU played and saw only button presses, no track
-  text, with an OLD DUET iMID connected (which ALSO has GA-Net, so it can be the
-  GA-Net slave). Question: what does the firmware alone say about how track text
-  is supposed to reach the iMID, and is GA-Net involved? This note records the
-  main-CPU GA-Net finding and reconciles a stale "B-CAN" assumption in the Resona
-  notes. See docs/07-resona-extdisp.md, notes/Resona-Protocol-Phase1.txt (payload
-  format up to GADISP) and notes/BCAN-RESULT-no-text-on-bcan.txt (bus measurement).
+PURPOSE
+  What the firmware says about how track text reaches the iMID, and where GA-Net appears.
+  See docs/07-resona-extdisp.md, Resona-Protocol-Phase1.txt (payload up to GADISP),
+  BCAN-RESULT-no-text-on-bcan.txt (bus measurement), SubCPU-DisplayTask-0x1d-which-wire.txt
+  (the sub-CPU side).
 
 FINDING 1 (VERIFIED) - a GA-Net message family exists in the main CPU
   MiconMsgLib.dll carries a GaNet family as MSVC RTTI class names:
@@ -19,8 +16,9 @@ FINDING 1 (VERIFIED) - a GA-Net message family exists in the main CPU
       _RequestGaNetSlaveSystem                        (slave enumeration)
     MiconMsg_GaNetStatusInfo, _RequestGaNetStatus     (link status)
     MiconMsg_GaNetDataInfo                            (generic opaque data frame)
-  "GaNet" appears in EXACTLY ONE module (MiconMsgLib.dll) and NOT in the stock
-  iMID ROM (NK.bin) - consistent with GA-Net being a newer-unit transport.
+  All are MiconMsg group 0x2f (RequestGaNetSlaveSystem 0x2f/0x80, RequestGaNetStatus
+  0x2f/0x82, GaNetKeyCmdIssueInfo 0x2f/0x83). "GaNet" appears only in MiconMsgLib.dll, not in
+  NK.bin (the HU's WinCE base image). Group 0x2f is not in the sub-CPU routing table @0x18880.
   There is NO GaNet-specific track/char/disk type. This family is the main CPU's
   view of GA-Net as a slave NETWORK: keys in, slave enumeration, link status, and
   one generic data pipe. It is NOT where structured now-playing text lives.
@@ -37,28 +35,14 @@ FINDING 2 (INFERRED, strong) - track text uses a DIFFERENT path (Resona/GADISP)
   0xf3), and gates text by state (e.g. BTA f5 TEXT only in state 8). It also
   requests fields back from the source (iPod f1/f3/f4).
 
-FINDING 3 (the key architectural point) - WinCE is BUS-AGNOSTIC
-  The WinCE main CPU never drives the iMID wire. It stops at GADISP on the
-  sub-CPU. WHICH physical wire GADISP emits on (GA-Net vs B-CAN) is decided
-  INSIDE the sub-CPU and is invisible to the main firmware. Therefore:
-    * Main-CPU firmware ALONE cannot prove the hop is GA-Net, NOR that it is not
-      B-CAN. Bus-agnostic cuts both ways.
-    * ONE MEASURED fact exists: the HU does not broadcast track text on B-CAN
-      (BCAN-RESULT-no-text-on-bcan.txt - one good multi-node capture, CD+iPod
-      active, crib-negative in 4 encodings). "Therefore the text is on GA-Net"
-      is INFERENCE BY ELIMINATION, NEVER OBSERVED - no GA-Net byte has been seen
-      on this car, and the iMID currently shows NOTHING with this HU, which does
-      not confirm text is being sent. Grading per memory
-      crv-ganet-is-the-text-bus / crv-conclusion-discipline.
-    * Residual B-CAN loophole the measurement can't close: a request/response
-      scheme a B-CAN display would poll (this car's DUET iMID can't). Argued
-      against (not closed) by CAN being broadcast and the only B-CAN metadata
-      serializers building 11-12 byte, cluster-meter-sized buffers.
-  CORRECTION of a stale assumption: Resona-Protocol-Phase1.txt (2026-11-11) wrote
-  "GADISP ... formats the B-CAN meter frames ... -> B-CAN -> iMID". That guess is
-  superseded. Reconciliation: the WinCE side is bus-agnostic; GADISP picks the
-  wire; B-CAN is measured empty of text, so GA-Net is the leading (unobserved)
-  candidate - confirm with a GA-Net capture before building on it.
+FINDING 3 - WinCE is BUS-AGNOSTIC; the sub-CPU picks the wire
+  The WinCE main CPU never drives the iMID wire; it stops at GADISP on the sub-CPU, so
+  main-CPU firmware alone cannot name the wire. The sub-CPU does: GADISP (task 0x0b) ->
+  task 0x1d -> disp_frame_build (IEBus-style 12-bit addressing) -> CSIB @0xFFFFFDB0
+  (SubCPU-DisplayTask-0x1d-which-wire.txt). B-CAN is measured empty of track text. So the
+  text wire is GA-Net: firmware path MEASURED to the CSIB block, CSIB = IEBus controller
+  INFERRED, and no GA-Net byte has been captured on this car yet. The only B-CAN metadata
+  serializers build 11-12 byte cluster-meter-sized buffers.
 
 FINDING 4 (VERIFIED) - CarPlay is a text dead-end regardless of the wire
   RN_ExtDispCarPlay (part 0x48) emits ONLY a 3-byte status
@@ -86,5 +70,5 @@ WHAT IT MEANS FOR THE PROJECT
     source), which GADISP then renders on GA-Net to the iMID - NO sub-CPU change.
     A patched/emulated source must also answer GADISP's field requests
     (iPod f1/f3/f4) and keep AV.exe/AudioModeManager source state consistent.
-  * The owner's external ESP32 B-CAN->DUET bridge (sibling repo honda-imid-duet-re)
-    is a SEPARATE "have both / keep the 2012-14 DUET iMID" path and is unaffected.
+  * The bridge in the sibling repo honda-imid-duet-re reads GA-Net and writes DUET to the
+    owner's 2012-14 iMID.

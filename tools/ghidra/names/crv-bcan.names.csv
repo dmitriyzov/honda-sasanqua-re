@@ -59,9 +59,9 @@ data,0x03ffe394,tuner_rx_hdr13,byte[13],task 0x3f 13-byte block
 data,0x03ffe3a1,tuner_rx_block64,byte[65],task 0x3f 64-byte block (+1 cleared)
 # ---- 2026-12-09 round 2: display path, tuner, HAL, task roles (see SubCPU-RTOS-Dispatch-Map.txt)
 data,0x0001b154,serial_hal_table,pointer[22],serial_hal channel -> handler
-fn,0x0008cb88,serial_hal_ch1_csib_fd90,,
-fn,0x0008cd8c,serial_hal_ch2_csib_fda0,,tuner/module link (task 0x35)
-fn,0x0008cfd8,serial_hal_ch3_csib_fdb0,,display link (task 0x1d) - GA-Net/IEBus controller INFERRED
+lbl,0x0008cb88,serial_hal_ch1_csib_fd90,,handler for channel 1 (jump target inside serial_hal)
+lbl,0x0008cd8c,serial_hal_ch2_csib_fda0,,channel 2 handler: tuner/module link (task 0x35)
+lbl,0x0008cfd8,serial_hal_ch3_csib_fdb0,,channel 3 handler: display link (task 0x1d); GA-Net/IEBus controller INFERRED
 fn,0x00038cec,task0b_gadisp,,GADISP: iMID display state machine (RN_ExtDisp text lands here); posts frames to task 0x1d
 fn,0x00039678,gadisp_post,,post(dest code sub len ptr) as src 0x0b
 fn,0x00039710,gadisp_post_cb,,post with completion callback as src 0x0b

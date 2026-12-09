@@ -15,14 +15,8 @@ to RN_GADISP (part 0x36), which runs on site 0 = the sub-CPU ("Syscon"). This in
 CarPlay's status-only RN_ExtDispCarPlay notify. GADISP formats the physical iMID frames,
 which explains why no text serializer for that wire is reachable on the WinCE side.
 
-[CORRECTION 2026-12-05] This note originally guessed the sub-CPU emits "B-CAN meter frames"
-to the iMID. That was unverified and is now SUPERSEDED: the WinCE side is bus-agnostic (it
-stops at GADISP), and bus measurement found B-CAN empty of track text -> the iMID text wire
-is GA-Net, not B-CAN. See notes/BCAN-RESULT-no-text-on-bcan.txt and
-notes/GaNet-MiconMsgLib-and-BusAgnostic.txt. Read "B-CAN -> iMID" below as "GA-Net -> iMID".
-
   Player.exe (site 5)  RN_ExtDisp_iPod/BTA/AudioFile/CD/USBDevice notifies --\
-  CarPlay.exe (site 8) RN_ExtDispCarPlay f0 (3-byte status, "Apps")         ---> RN_GADISP (site 0, sub-CPU) -> B-CAN -> iMID
+  CarPlay.exe (site 8) RN_ExtDispCarPlay f0 (3-byte status, "Apps")         ---> RN_GADISP (site 0, sub-CPU) -> GA-Net -> iMID
   AV.exe? (site 1)     RN_ExtDisp f0..f3 (hub)                              --/
 
 CarPlay never sends track text: its only ExtDisp notify carries {connect_status, connect_type, status}.
@@ -137,6 +131,6 @@ RN_ExtDisp_CD (0x3a) f0/f2/f5: FUN_002cada8 / FUN_002cae04 / FUN_002cae60 (not y
 -------------
 Phase 2: label the f0/f2/f5 fields (callers of the stubs in Player: RNApp_ExtDisp_iPod /
          UIExtDisp_iPodCache) and the GADISP request handlers (iPod f1/f3/f4, BTA f1/f3/f4).
-Phase 3: in SYS_INF_subcpu.bin (likely Renesas RX), find RN_GADISP's function table from its
+Phase 3: in SYS_INF_subcpu.bin (V850), find RN_GADISP's function table from its
          record (name at 0x124e6) and decode how it chooses iPod/BTA/AudioFile/CarPlay output.
 Logs: grep SER_MSG.LOG for "RN_ExtDisp", "Resona", "GADISP", "Data Pack(ID=".
