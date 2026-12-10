@@ -55,8 +55,9 @@ nothing cancels a running timer when the state is left, and `vt30` calls
 R → D → R inside the hold therefore leaves a pending exit that fires anyway and drops the
 camera **while still in reverse**. Invisible at 300 ms; routine at 5 s.
 
-The fix is a second patch — repoint vtable slot 2 (`.rdata` dword at `0x7397ac`) at a thunk
-that stops the timer. Designed, not yet built. See
+The fix is one more 4-byte change: vtable slot 2 (`.rdata` dword at `0x7397ac`, MEF offset
+`0x37FB9AC`) `14 10 01 00` → `ec 72 17 00`, pointing `onExit` at the existing timer-stop
+helper `0x1772ec`. Verified statically; not yet built into a package. See
 [../../docs/08-camera.md](../../docs/08-camera.md).
 
 ## Test protocol
@@ -69,7 +70,9 @@ Stationary, somewhere safe:
 2. **R → D → back to R within ~1 s, then stay in R.** If the camera drops up to ~5 s
    later while still in reverse, the stale-timer bug is confirmed.
 
-Test package: `SwUpdate-cam5120-v014F.mef` (5120 ms; build record in
+**Do not flash `SwUpdate-cam5120-v014F.mef` as built** — it has a stale NAVI image checksum
+(BUILD-NOTES.txt, 2026-12-10); rebuild with the current `mef_repack.py` and check it with
+`tools/mef/mef_audit.py`. Old test package: `SwUpdate-cam5120-v014F.mef` (5120 ms; build record in
 [BUILD-NOTES.txt](BUILD-NOTES.txt)). Rollback: `SwUpdate-STOCK-rollback-v0150.mef`.
 
 Read [../../docs/11-safety-and-recovery.md](../../docs/11-safety-and-recovery.md) first.

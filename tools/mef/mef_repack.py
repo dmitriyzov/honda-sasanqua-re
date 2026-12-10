@@ -35,8 +35,15 @@ TBL_STRIDE = 0x20     # one record per section
 LINE = re.compile(
     r'([A-Z0-9_]+_INF)=0x([0-9a-fA-F]+),0x([0-9a-fA-F]+),0x([0-9a-fA-F]+),0x([0-9a-fA-F]+),0x([0-9a-fA-F]+)')
 
+WORDSUM_IMAGES = ('NAVI_INF', 'SSI_INF')   # carry an internal ~sum-of-u32 image checksum
+
 def ocsum(buf):            # one's-complement 32-bit byte sum
     return (~sum(buf)) & 0xFFFFFFFF
+
+def ocsum32(buf):          # one's-complement sum of little-endian u32 words
+    if len(buf) % 4:
+        raise ValueError('word-sum payload not a multiple of 4 bytes')
+    return (~sum(struct.unpack('<%dI' % (len(buf) // 4), buf))) & 0xFFFFFFFF
 
 def find_table_record(b, sec_off):
     # Scan the 0x20-byte binary records for the one whose u64 offset == sec_off. Returns file offset or None.
@@ -96,29 +103,41 @@ def main():
         struct.pack_into('<I', b, 0x14, len(b) & 0xFFFFFFFF)
 
     # (2) per-section checksums — rewrite the ASCII-hex value in each surviving NAME_INF line.
-    # A flag==2 section (the sub-CPU / Syscon image) ALSO carries an internal self-checksum the
-    # sub-CPU bootloader verifies: a 0x200-byte image header where [0:4]=payload size and
-    # [4:8]=~sum(payload at 0x200..0x200+payload_size). Fix that FIRST. (Moot if SYS_INF is dropped.)
+    # Some sections are images with their OWN 0x200-byte header: [0:4] = payload size,
+    # [4:8] = a checksum of the payload at 0x200..0x200+size. Fix that FIRST, because it is
+    # inside the section and changes the section checksum.
+    #   flag 2 (SYS, the V850 image): ~ (sum of BYTES)       - checked by the sub-CPU side
+    #   NAVI, SSI (WinCE images):     ~ (sum of u32 LE WORDS) - NOT checked by LoadingApp; most
+    #     likely the boot loader's "OS image 32-bit checksum". Verified on the stock package.
+    #     A NAVI patch that leaves it stale may not boot. Always keep it right.
     hdr = b[:HDR_LEN].decode('latin1')
     def fix_section(m):
         name, off, size, ck, flag, addr = m.groups()
         off_i, size_i, flag_i = int(off, 16), int(size, 16), int(flag, 16)
-        if flag_i == 2:
+        if flag_i == 2 or name in WORDSUM_IMAGES:
             psize = struct.unpack_from('<I', b, off_i)[0]
-            pay_actual = ocsum(b[off_i + 0x200: off_i + 0x200 + psize])
+            payload = b[off_i + 0x200: off_i + 0x200 + psize]
+            pay_actual = ocsum(payload) if flag_i == 2 else ocsum32(payload)
             pay_stored = struct.unpack_from('<I', b, off_i + 4)[0]
             report.append((name + '/internal', pay_stored, pay_actual))
             if not verify:
                 struct.pack_into('<I', b, off_i + 4, pay_actual)
         actual = ocsum(b[off_i:off_i + size_i])
         report.append((name, int(ck, 16), actual))
+        rec_updates.append((off_i, actual))
         return f'{name}=0x{off},0x{size},0x%08x,0x{flag},0x{addr}' % actual
+    rec_updates = []
     new_hdr = LINE.sub(fix_section, hdr)
     if not verify:
         nb = new_hdr.encode('latin1')
         if len(nb) != HDR_LEN:
             print('ERROR: header length changed; aborting'); return 2
         b[:HDR_LEN] = nb
+        # AFTER the text is written back: keep each binary record's checksum in step with it
+        for off_i, actual in rec_updates:
+            rec = find_table_record(b, off_i)
+            if rec is not None:
+                struct.pack_into('<I', b, rec + 16, actual)
 
     # (1) header checksum @0x00 = ~sum(0x04..0x0FFF)  (recompute AFTER all header edits)
     old_hdr_ck = struct.unpack_from('<I', b, 0)[0]

@@ -118,16 +118,30 @@ E3 - ARTWORK (Phase 2; see USB-Artwork-to-iMID-MiconMsg.txt)
     vs text, but bounded. Payoff OPEN: how 0x27 reaches the sub-CPU display path, and
     whether the DUET-era iMID shows GA-Net artwork at all.
 
-CODE CAVES (MEASURED, zero-fill tails of executable .text; verify zero on disk before use)
-  CarPlay.exe     .text 0x11000-0x44fff   cave @0x44e00   512 B
-  AV.exe          .text 0x11000-0xadfff   cave @0xad047  4025 B  (E1 stub at 0xad048)
-  Player.exe      .text 0x11000-0x321fff  cave @0x321600 2560 B
-  NEventWatcher   .text 0x11000-0x264fff  cave @0x264fbc   68 B  (small; rescan for more)
+CODE CAVES - checked against the MEF 2026-12-10; two of the four do NOT exist
+  All four sit past the section's VirtualSize, in the slack before the page end. That slack
+  is zero only in the EXTRACTED files (MEF_extracted/fs), which the extraction tool padded.
+  NAVI is a WinCE ROM image: each module's .text is stored only to its own stored size, and
+  the next data follows. What the MEF actually holds at each cave:
+    AV.exe        VirtualSize end 0xad048; stored to page end 0xae000, cave bytes zero  EXISTS
+                  (E1 stub at 0xad048)
+    NEventWatcher VirtualSize end 0x264f38; stored to page end 0x265000, zero           EXISTS
+    Player.exe    VirtualSize end 0x321594; stored only to 0x321600 = the cave start;
+                  the MEF holds other data there                                 DOES NOT EXIST
+    CarPlay.exe   VirtualSize end 0x44cb8; stored only to 0x44e00 = the cave start   DOES NOT EXIST
+  Writing a "cave" that does not exist overwrites whatever the image stores next.
+  Even where the bytes exist, they lie past VirtualSize; whether the loader maps them is
+  INFERRED, not shown (an execute-in-place image maps whole pages, which would include them).
+  Safer: place stubs inside VirtualSize (dead code, alignment padding between functions),
+  or enlarge the section's size in the ROM image's own section header. Rescan before E2.
+  Check any cave with the MEF, not the extracted file.
 
 DEPLOYMENT (docs/03-update-process.md, LoadingApp-VersionGate.txt)
   Patch the NAVI/WinCE binaries -> tools/mef/mef_repack.py --drop SYS_INF,LDA_INF (no
   sub-CPU write) -> bump VER/VER_STR (same length) -> USB flash, read SER_MSG.LOG on the
   first attempt. SD-card swap is the recovery path. The update route is UNPROVEN on hardware.
+  The NAVI internal image checksum (NAVI+4, ~sum of u32 words) must be recomputed too;
+  current mef_repack.py does it (patches/camera-exit-delay/BUILD-NOTES.txt, 2026-12-10).
 
 REMAINING WORK
   Static: author E2 bytes (NEventWatcher producer post at FUN_002362e0; Player consumer hook

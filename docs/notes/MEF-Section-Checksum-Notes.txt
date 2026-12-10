@@ -34,6 +34,15 @@ THE CHECKS (all the same algorithm)
    BOOTLOADER checks when the updater downloads SYS over serial (see "sub-CPU download" below),
    so a patch to the SYS payload MUST fix this internal value too (file offset SYS+4 = 0x4AD4804).
 
+5. NAVI / SSI IMAGE INTERNAL checksum (found 2026-12-10) - NAVI and SSI also start with a
+   0x200-byte image header: image[0:4] = payload size (NAVI 0x4ad31bc, SSI 0xced62c),
+   image[4:8] = ~(sum of u32 LE WORDS over payload 0x200..0x200+size) (NAVI 0x669b6e7b,
+   SSI 0x358541eb). NOTE: words, not bytes - unlike check 4. NAVI names itself "NK.bin~" at
+   0x28. LoadingApp contains no word-sum loop, so the updater does not check it; the likely
+   checker is the boot loader when it loads the OS image (not in our files; the sister
+   platform's write-up says to preserve the OS image's 32-bit checksum). A NAVI patch MUST
+   recompute it; mef_repack.py does, mef_audit.py checks.
+
 Section placement (from LoadingApp.exe update classes): flag 1 sections are written to the
 internal SD card / NOR at their loadaddr (NDataUpdateNaviApp/EtcData: WriteSdCard, WriteNorFlash);
 the flag 2 SYS section is DOWNLOADED to the sub-CPU over serial (NDataUpdateSyscon). This unit has

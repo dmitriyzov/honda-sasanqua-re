@@ -18,9 +18,16 @@ Dropping `SYS_INF` and `LDA_INF` from the package removes rows 2 and 3 entirely.
 
 ## The rollback that actually works
 
-**Your stock `SwUpdate.mef`, re-flashed over USB.** There is no version gate, so the unit
-accepts it. Keep a known-good copy and verify it against `baselines/SHA256.txt` before you
-start. Put it on a second USB stick *before* flashing anything, not after.
+**The stock payload, re-flashed over USB with a higher version number.** The updater
+(`LoadingApp.exe`) has no version check, but the prompt in `Diag.exe` refuses a package whose
+version is the same as or older than the installed one, with no dialog
+([14-update-detection.md](14-update-detection.md)). So once a test package at `014F` is
+installed, the unmodified stock `SwUpdate.mef` (`014E`) is refused; the rollback must carry a
+strictly higher version. `firmware/SwUpdate-STOCK-rollback-v0150.mef` is exactly that: stock
+payload, version `0150`, SYS and LDA dropped. Re-bump it whenever a test package reaches its
+version. Put it on a second USB stick *before* flashing anything, not after. Keep the
+original stock file too, verified against `baselines/SHA256.txt`, as the source for any
+re-bump. Check any package with `tools/mef/mef_audit.py` before copying it to a stick.
 
 This works because `LoadingApp.exe` lives in NOR and runs pre-OS. If your package never
 writes NOR, the recovery mechanism cannot be damaged by the thing you are doing.

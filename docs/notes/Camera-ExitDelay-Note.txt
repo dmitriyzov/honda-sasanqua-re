@@ -279,9 +279,39 @@ D. R -> D -> R DURING THE HOLD  (differs from the intuitive model)
 At 300 ms this is invisible.  At 5 s, R->D->R inside 5 s is the normal parking
 shuffle, so the camera would blank mid-reverse.  THE 2-BYTE PATCH ALONE IS NOT
 ENOUGH for a 5-7 s hold.
-FIX NEEDED (not yet written): give RearDeleyHONDA a real onExit that stops the
-timer.  Its vtable is at 0x007397a4, so slot 2 is the .rdata dword at 0x007397ac
-(currently 0x00011014).  Point it at a small thunk that does
-      r4 = this->+0x0c; if (r4) 0x001772a8(r4); rts
-placed in .text padding.  Alternative: tighten vt31 to also require that this
-state is the controller's current state.
+
+E. THE FIX: ONE VTABLE DWORD (verified 2026-12-10, not built or flashed)
+------------------------------------------------------------------------
+Repoint RearDeleyHONDA's onExit (vtable 0x007397a4, slot 2 = .rdata dword 0x007397ac)
+from 0x00011014 (bare rts) to 0x001772ec. No new code: 0x1772ec already is
+      r4 = this->+0x0c; if (r4 == 0) rts;  r4->+0x2c = 0;  jmp NStandardLib#1081 (timer stop)
+and it is ALREADY the onExit (slot 2) of UIDisplay_SwitchStatePowerControl (vtable
+0x738cbc) and UIDisplay_SwitchStatePowerControlHONDA (0x739404), two sibling states that
+own a StateTimer at +0x0c the same way. Bytes:
+      HMIManager.exe file offset 0x7297ac   14 10 01 00 -> ec 72 17 00
+      SwUpdate.mef offset       0x037FB9AC  14 10 01 00 -> ec 72 17 00  (NAVI section)
+  The MEF offset uses the same delta as the exit-delay literal (0x30d2200). HMIManager is
+  not contiguous inside the NAVI filesystem image (its first 4 KiB and .data sit
+  elsewhere), but exe offsets 0x1000..>0x729000 are; the 100 bytes around the slot occur
+  exactly once in the MEF, at this offset. No .reloc section, so the absolute pointer is
+  used as-is.
+Each assumption, checked:
+  * slot 2 is onExit - changeState (UIDisplay_Switch::vt16 0x17c64c) calls the old state's
+    vtable +8, stores the new id at +0x54, then calls the new state's vtable +4.  MEASURED
+  * the timer is this->+0x0c - RearDeley onEntry 0x178a18 allocates it once (new(0x30),
+    UI_Timer(t, 75<<2 ms, 0), owner +0x24 = this, id +0x28 = 6) and stores it at +0x0c;
+    only the destructor 0x1789b0 deletes it. 0x1772a8 (used by vt27 on expiry) and
+    0x1772ec reach the same import; 0x1772a8 takes the timer, 0x1772ec the state.  MEASURED
+  * stop is safe when the timer is idle or already fired - NStandardLib#1081 (0x41b9f758)
+    does nothing unless timer+0x18 (manager slot) != 0; the removal (#965) clears the
+    manager's slot flag (mgr+200+slot) and timer+0x18. Firing (#575) also clears +0x18 for
+    a one-shot timer, so every later stop is a no-op. The normal exit therefore calls stop
+    twice harmlessly (vt27, then onExit).  MEASURED
+  * no race with an expiry already queued - the timer manager delivers expiry as window
+    message 0x9000 (wParam = slot, lParam = timer); both receive loops (#941, #574) fire
+    only if #801(slot) - the manager's slot flag - is still set. Stop clears that flag
+    first, so a queued expiry for a stopped timer is dropped.  MEASURED. Residual: the
+    slot id is reused only after 255 further allocations; negligible.
+  * restart after the fix - onEntry calls start (#1073), which starts only when +0x18 == 0;
+    after a stop it is, so D again restarts the full delay.  MEASURED
+Alternative not needed: tightening vt31 to check the current state.

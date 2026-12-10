@@ -40,9 +40,14 @@ Nothing cancels a running timer when the state is left. `UIDisplay_StateTimer::o
 **Consequence:** R → D → R inside the hold leaves a pending exit that fires anyway and drops
 the camera *while still in reverse*. Invisible at 300 ms; routine at 5 s.
 
-Proposed fix (designed, not yet built): repoint vtable slot 2 — the `.rdata` dword at
-`0x7397ac` — at a ~20-byte thunk in `.text` padding doing
-`r4 = this->+0x0c; if (r4) 0x1772a8(r4); rts`.
+**Fix (verified statically; not built or flashed):** a single 4-byte change. Repoint
+vtable slot 2 — the `.rdata` dword at `0x7397ac` (`HMIManager.exe` file offset `0x7297ac`,
+`SwUpdate.mef` offset `0x37FB9AC`) — from `0x11014` to `0x1772ec`, an existing helper that
+stops the state's timer at `+0x0c`. Two sibling states (`SwitchStatePowerControl` and
+`…PowerControlHONDA`) already use it as their `onExit`. Bytes `14 10 01 00` → `ec 72 17 00`.
+The timer library drops an expiry that was already queued when the timer is stopped, so
+no race remains. Evidence for each assumption:
+[notes/Camera-ExitDelay-Note.txt](notes/Camera-ExitDelay-Note.txt), section E.
 
 `UICamera_ShiftPosition` (`0x180c50`) has **no debounce** — both constants at `0x73dd70`
 and `0x73dd74` are zero.

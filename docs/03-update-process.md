@@ -22,6 +22,11 @@ the riskiest step, the updater replacing itself, is the one with built-in redund
 
 ## There is no version gate — verified
 
+This is the **updater** only. The prompt that comes before it (`Diag.exe`, running OS)
+does refuse a same-version or older package — see
+[14-update-detection.md](14-update-detection.md) — so every package you install needs a
+strictly higher `VER`.
+
 The compatibility check is `NDiscLoading::AnalyzeAbilityCheck()` (`0x18960`–`0x18db0`).
 Its entire decision is **five `cmp/eq`** at `0x18b2a`/`0x18b30`/`0x18b3e`/`0x18b44`/`0x18b4e`.
 

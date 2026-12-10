@@ -139,3 +139,21 @@ SwUpdate-cam5120-v014F.mef
   Rollback stays SwUpdate-STOCK-rollback-v0150.mef (0150 > 014F).
   HAZARD at 5 s: the stale timer (above). R -> D -> R inside 5 s drops the camera while
   still in reverse. Test stationary only; build the onExit fix before driving with it.
+
+================================================================================
+2026-12-10 — DO NOT FLASH SwUpdate-cam5120-v014F.mef (nor cam2048): stale NAVI checksum
+================================================================================
+The NAVI section is a WinCE image with its own 0x200-byte header: [0:4] payload size
+0x04ad31bc, [4:8] = ~(sum of u32 LE words over payload 0x200..0x200+size), name "NK.bin~"
+at 0x28 (SSI has the same scheme). Stock value 0x669b6e7b (MEF offset 0x1004). The
+updater never checks it (LoadingApp has no word-sum loop); it is most likely the boot
+loader's "OS image 32-bit checksum" that the sister-platform write-up says to preserve.
+mef_repack.py did not know about it, so both camera packages carry the STOCK value over a
+modified payload and may not boot after flashing. mef_audit.py now reports them FAILED.
+Fixed in mef_repack.py (2026-12-10): it now recomputes NAVI/SSI internal checksums and
+keeps the binary TOC checksum in step. A scratch re-repack of cam5120 passes every audit
+check; for that patch the NAVI internal checksum becomes 0x669b6ea2 and the NAVI section
+byte sum returns to stock (0x879bd525), since the +0x27 offsets the patch's -0x27.
+Rebuild any package with the current tools and audit it before use:
+  python3 -I tools/mef/mef_audit.py SwUpdate.mef <package>
+The rollback v0150 is unaffected (stock payload, internal checksum correct).
