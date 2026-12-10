@@ -13,8 +13,10 @@ ANSWER
   iMID. INFERRED-strong, built on the MEASURED points below.
   Prediction: on a 2015-16 touchscreen car (this HU + the non-DUET iMID) the iMID artwork
   tile is a generic placeholder driven by the HasArtwork flag, not the album's own art.
+  This holds for iPod, Pandora and USB files: every blob of all three is capped at 128 bytes
+  (MEASURED 3, 3b).
   What would overturn it: a GA-Net capture from such a car showing a large sustained burst
-  after a track change, or image bytes found in one of the untraced blobs under OPEN.
+  after a track change, or a stock Honda build that differs from this one (OPEN 4).
 
 WHY IT LOOKED LIKE A PUSH (and why that was wrong)
   Honda manuals show an artwork tile on the iMID for touchscreen cars, where the iMID has no
@@ -52,6 +54,20 @@ MEASURED
      +0x160), which CAPS each at 0x80 = 128 bytes, trimming on a UTF-8 character boundary
      when the type byte is 6. Every iPod field the iMID can receive is <= 128 bytes of text:
      no room for an image.
+  3b. Pandora and USB files go through the same 128-byte copier (traced 2026-12-10):
+      * RN_ExtDisp_Pandora f3 (stub FUN_002cbeb8, notify 0x3e030001): one item per message,
+        selected by an index byte 0..4 (callers 0x366d0 loop, 0x367e0, 0x376e4, 0x38bc8).
+        Item = u32, blob, bool, bool, blob, blob, blob, T, bool, u8, u32, u8 (struct writer
+        FUN_002cbd90) plus one more blob argument. The cache getter FUN_0006e390 copies the
+        ONE blob the index selects (0 -> +0x34, 1 -> +0x04, 2 -> +0x10, 3 -> +0x14,
+        4 -> +0x18) through FUN_000b5844, and the cache setter FUN_0006e170 stores all five
+        through it. Five text fields, each <= 128 bytes.
+      * RN_ExtDisp_AudioFile f3 (stub FUN_002c9fb0, notify 0x37030001; caller 0x36888, cache
+        getter FUN_0006a87c): kind 0 = ten u32 values, kind 1 = one blob via FUN_000b5844.
+        AudioFile f5 (getter FUN_0006a950) selects kinds 1..6 and copies through
+        FUN_000b5844 too.
+      So iPod, Pandora and USB files, the three sources that show art on the HU screen,
+      can send the iMID only <= 128-byte blobs.
   4. The Resona blob writer (RNCommLib ordinal 128, 0x41c53294) is a generic
      [u8 type][u16 len][bytes] writer, so a blob COULD hold binary data up to 64 KB - which
      is why item OPEN-1 matters. No ExtDisp stub uses any other byte-array writer (ordinals
@@ -74,9 +90,9 @@ CONSEQUENCE FOR THE CarPlay-AS-iPod MASQUERADE
   would need a new transport, not a stock one.
 
 OPEN
-  1. The remaining non-iPod Resona blobs routed to GADISP were not traced to their source:
-     AudioFile f3, Pandora f3, DVD f7. A binary image in one of them would overturn the
-     answer for that source (not for iPod - see MEASURED 3).
+  1. Only DVD f7 (stub ~0x2cb5a0, notify 0x3c070001; writer FUN_002cb3c4 = u8, u8, u32,
+     u32, T, u32, blob x3, u8) is still untraced to its source. The CR-V has no DVD
+     drive, so this does not affect the answer.
   4. Provenance: this is the owner's UNOFFICIAL CarPlay build (Sasanqua_US, 1.E201.58).
      The 2015-16 CR-V touchscreen car in the owner's manual ran Honda's stock build, which
      we do not have. The analysed path (Resona ExtDisp -> GADISP, MiconMsgLib) is platform
@@ -89,6 +105,11 @@ OPEN
      icons. A reused graphic, so it is not evidence for or against artwork on the
      touchscreen car's iMID. (The one-display car's iMID is the USB host and pulls real
      art itself.) A real touchscreen car or a GA-Net capture is still the only test.
+     Video frame (owner, 2026-12-10): a 2014 CR-V with the older Navi head unit shows art
+     on the iMID while Pandora/USB/iPod plays. That is a different head unit and firmware,
+     and the iMID type is not confirmed, so it does not test this HU. On 2012-14 Navi cars
+     the media source may still be hosted on the audio-unit/iMID side, not the Navi unit.
+     That is unverified.
   2. Whether the sub-CPU's GADISP / task 0x1d does anything with HasArtwork beyond passing a
      flag on GA-Net. The first GA-Net capture shows it.
   3. What the 2015-16 iMID actually draws for HasArtwork=1 (placeholder vs. real art). Anyone
