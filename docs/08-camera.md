@@ -54,14 +54,16 @@ ord 614, wire ID `0x53C1`), built in `UICamera_Utility::vt11` (`0x15682c`) with 
 `Diag.exe` at `0x000dc3f4` is an independent call site that writes **only ordinal 9934**,
 with values 1/3/15 — which proves **9934 is the `CAMERA_BIT0`/`BIT1` view-mode select**.
 
-Which setter (if any) carries `CAMERA_VCC` is **not established**, so whether the HU ever
-cuts camera power is unknown. No field is ever written 0, but that does not show the supply
-stays on — the field seen is the mode select, not the supply rail.
+**Leaving reverse does not cut camera power** (sub-CPU code MEASURED; which port pin is
+`CAMERA_VCC` INFERRED). The rear-camera supply pin (logical pin `0x72`) is switched only by
+the sub-CPU's camera task `0x11`. It goes off only at HU power-down, or when a 5-minute timer
+(300000 ms) expires. That timer starts at power-up and whenever the HU requests power state
+0; a power-0 request does not switch the pin off by itself. Nothing on these paths reads
+`BACK_LT`. So a longer exit hold shows a live picture. Detail:
+[notes/Camera-SubCPU-Trace.txt](notes/Camera-SubCPU-Trace.txt).
 
-**Confirmed on the car:** the picture stays live for the whole 300 ms hold and does not
-blank before the display leaves camera mode. That settles the display side empirically at
-300 ms. It does **not** prove `CAMERA_VCC` survives a 5–7 s hold; the sub-CPU could hold
-its own timer off `BACK_LT`.
+**Confirmed on the car:** the picture stays live for the whole stock 300 ms hold and does
+not blank before the display leaves camera mode.
 
 Nothing in the 13→12→14 path blanks the video surface: `NVideoSurface::Show`/`Hide` are
 reachable only from `UIDisplay_PanelDrawControl` vt16/17/18, which that path never calls.
@@ -69,10 +71,7 @@ reachable only from `UIDisplay_PanelDrawControl` vt16/17/18, which that path nev
 
 ## Open
 
-Whether the sub-CPU cuts `CAMERA_VCC` when `BACK_LT` drops. If it does, a longer hold shows
-a dead picture after the first moments. The cheapest answer is the 2048 ms test package
-(`patches/camera-exit-delay/`): if the picture stays live for ~2 s after leaving reverse,
-power is not cut. A meter on `CAMERA_VCC` while shifting out of R answers it without
-flashing. A static trace on the V850 is possible (the decompile is fixed; camera messages
-are group `0x11` in the routing table, `gpio_set_pin` `0x88ca6` drives the pins —
-[notes/Camera-SubCPU-Trace.txt](notes/Camera-SubCPU-Trace.txt)) but is not needed first.
+That pin `0x72` is `CAMERA_VCC` is inferred from the code (it is reported alongside the rear
+view mode, whose pins `0x69`/`0x6a` match `CAMERA_BIT0`/`BIT1`). A meter on `CAMERA_VCC`
+while shifting out of R confirms it without flashing: it should stay at about 8 V. The 5 s
+test package (`patches/camera-exit-delay/`) shows the same thing on screen.

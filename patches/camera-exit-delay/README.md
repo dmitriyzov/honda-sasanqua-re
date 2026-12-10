@@ -63,10 +63,10 @@ that stops the timer. Designed, not yet built. See
 
 Stationary, somewhere safe:
 
-1. **Hold R for ~10 s.** Does the picture stay live, or go black part-way? Answers whether
-   the sub-CPU cuts `CAMERA_VCC` on its own timer.
-2. **R → D.** Expect the hold, then a clean exit.
-3. **R → D → back to R within ~1 s, then stay in R.** If the camera drops up to ~5 s
+1. **R → D, watch the whole hold.** The picture should stay live for the full ~5 s, then
+   exit cleanly: the sub-CPU keeps camera power on for 5 minutes after reverse ends. A black
+   picture part-way would mean the supply is switched somewhere the code does not show.
+2. **R → D → back to R within ~1 s, then stay in R.** If the camera drops up to ~5 s
    later while still in reverse, the stale-timer bug is confirmed.
 
 Test package: `SwUpdate-cam5120-v014F.mef` (5120 ms; build record in

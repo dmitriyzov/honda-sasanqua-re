@@ -59,9 +59,9 @@ which changes the shape of the problem.
 
 See the open items at the end of each document. The honest summary:
 
-- Whether the sub-CPU cuts camera power (`CAMERA_VCC`) when reverse ends is not known. It
-  only matters for a longer exit delay, and the 2 s test flash (or a meter on `CAMERA_VCC`)
-  answers it directly; see [08-camera.md](08-camera.md).
+- The sub-CPU code keeps camera power on after reverse ends (off only at power-down or
+  after a 5-minute timer), but which port pin is `CAMERA_VCC` is inferred, not metered; a
+  meter on `CAMERA_VCC` while shifting out of R confirms it. See [08-camera.md](08-camera.md).
 - No GA-Net traffic has been captured yet. The firmware side is read: frames leave through
   the V850's on-chip IEBus controller, and the message layout, checksum and text frames are
   in [notes/SubCPU-DisplayTask-0x1d-which-wire.txt](notes/SubCPU-DisplayTask-0x1d-which-wire.txt).

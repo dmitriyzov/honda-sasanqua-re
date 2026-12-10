@@ -1,20 +1,74 @@
-BACK_LT -> CAMERA_VCC trace on the sub-CPU (Syscon, V850)  -- OPEN
+Camera power on the sub-CPU (Syscon, V850): does CAMERA_VCC drop when BACK_LT does?
 ================================================================================
-Started 2026-11-13 (session 3).  Goal: decide whether the sub-CPU drops CAMERA_VCC
-(8 V camera supply) as soon as BACK_LT (12 V reverse detect) goes away.  If it does,
-lengthening HMIManager's RearDeley hold yields a black screen, not more camera.
+ANSWER (code MEASURED; pin identity INFERRED, see PIN 0x72 = CAMERA_VCC below):
+  No. Leaving reverse does not cut camera power. The rear-camera supply pin is switched
+  only by the camera task (0x11), and its only off paths are:
+    1. HU power-down (task init code 5, FUN_00031c60),
+    2. the task's 5-minute timer (timer 10, 300000 ms) expiring, which is started when the
+       HU requests power state 0 and also at power-up,
+    3. an internal code-0x0c request with a value other than 1/2 (no sender found).
+  None of these reads the reverse input. The HU's "power 0" request does not cut power; it
+  starts the 5-minute timer. So a longer RearDeley hold shows a live picture for at least
+  5 minutes after leaving R, far beyond any exit delay. Consistent with the on-car
+  observation that the picture stays live for the whole stock 300 ms hold.
+  Confirm cheaply with a meter on CAMERA_VCC: it should stay at ~8 V after shifting out of R.
+
 Connector G pinout supplied by the owner:
   BACK_LT     reverse detect in, 12 V
-  CAMERA_VCC  camera supply out, 8 V        <- the pin that matters
+  CAMERA_VCC  camera supply out, 8 V
   CAMERA_V / CAMERA_GND / RC_GND            video + grounds
   CAMERA_BIT0 / CAMERA_BIT1  mode select out, 0-7 V  (normal / wide / top-down)
   CAMERA_ADPT connection detect in (camera pulls it low when ready)
 
-1. MICON WIRE IDS FOR EVERY CAMERA MESSAGE  (from MiconMsgLib.dll ctors)
------------------------------------------------------------------------
-Each MiconMsg ctor stores the 2 id bytes at this+4 / this+5 (ord 904 = 0x31,0x27,
-which matches the 0x3127 case in HMIManager's dispatcher, so the mapping is solid).
-Extractor: GhidraScripts/python/ (see micids.py recipe in scratch; ~40 lines).
+1. CAMERA TASK 0x11 (decompile: firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c)
+-----------------------------------------------------------------------------------
+  Init/power events (caseD_11_task_i11): 0 init, 2 power-up -> FUN_00031af8,
+  5 power-down -> FUN_00031c60.
+  Messages (task_h11 maps code -> action row; action table @0x16470, rows of
+  {handler when not running, handler when running}):
+    code 1 -> 31af8 power-up     code 2 -> 31c60 power-down
+    code 4 -> 31cc4 post int 0x46     code 6 (0x5381 RequestCameraPowerViewMode) -> 31d0c
+                                       post int 0x47 = wire 0x5301 CameraPowerViewModeInfo
+    code 7 (0x53c1 CameraPowerViewModeCtrlInfo, the HU's command) -> 0x31d3c..0x31efc
+    code 9/0x0b -> 31f74         code 0x0a (timer 10 expiry) / 0x0c -> 31fcc
+  Timers: FUN_00032650(id, ms, sub) posts to timer task 8; ms 0 cancels. The literal shown by
+  Ghidra as &LAB_ram_000493e0 is the number 0x493e0 = 300000 ms = 5 min.
+
+2. STATE (gp = 0x03FF810C)
+--------------------------
+  0x03ff9c80 rear camera present (0x90 when config item 0x6e/0x71/0x6f is set)
+  0x03ff9c81 rear camera type (3/2/4 from the same items)
+  0x03ff9c82 rear power state: 0 off, 1 on, 2 on with the 5-min timer running
+  0x03ff9c83 rear view mode (1/2/3)
+  0x03ff9c86/87, 0x03ff9c8a/8b  the same pair for two other cameras (pin 0x6c / no pin)
+  CameraPowerViewModeInfo (0x5301) payload (FUN_000323e0, 5 bytes):
+    [1] = 9c82<<4 | 9c83   [2] = 9c86<<4 | 9c87   [3] = 9c8a<<4 | 9c8b
+  So the sub-CPU reports each camera as {power state, view mode}.
+
+3. THE HU COMMAND (0x53c1, handler disassembled at 0x31d3c..0x31efc)
+--------------------------------------------------------------------
+  payload byte 0: 0xFF = no request. Otherwise:
+    high nibble 1, and 9c80 != 0: cancel timer 10, pin 0x72 = 1, state 1
+    high nibble 0: start timer 10 = 300000 ms, state 2 (PIN UNCHANGED - stays on)
+    low nibble (when 9c81 == 3): view mode 1/2/3 -> FUN_00032460 -> pins 0x69/0x6a
+  payload byte 1: the same high-nibble logic for pin 0x6c / timer 11 (when 9c85 == 2).
+  then reply with 0x5301.
+  Timer 10 expiry -> 31fcc: code != 0x0c -> pin 0x72 = 0, state 0, report.
+  Power-up (31af8): pin 0x72 = 1, pin 0x6c = 1, state 2, timer 10 = 300000 ms.
+
+4. PIN 0x72 = CAMERA_VCC (INFERRED)
+-----------------------------------
+  gpio_set_pin (0x88ca4) maps logical pins to port bits: 0x69 = port-4 bit 1, 0x6a = port-4
+  bit 2, 0x6c = port-4 bit 4, 0x72 = port-5 bit 2. Pin 0x72 is written ONLY in task 0x11
+  (31af8, 31c60, 31fcc, the 0x53c1 handler). It is reported in the same byte as the rear view
+  mode, and that mode drives pins 0x69/0x6a with exactly three combinations (01, 10, 11) =
+  CAMERA_BIT0/BIT1's three modes. So pin 0x72 is the rear camera's power switch (directly or
+  as the enable of the 8 V regulator). What would overturn it: a meter showing CAMERA_VCC
+  drop on R -> D, which would mean the supply is switched somewhere else (e.g. in hardware
+  from BACK_LT).
+
+5. MICON WIRE IDS FOR CAMERA MESSAGES (from MiconMsgLib.dll ctors)
+------------------------------------------------------------------
   0x3124 RearCameraCtrlInfo            0x3125 RearCameraStatusInfo
   0x3126 RearCameraCtrlChgInfo         0x3127 RearCameraCtrlStatusInfo
   0x31a5 RequestRearCameraStatus       0x31a7 RequestRearCameraCtrlStatus
@@ -25,66 +79,12 @@ Extractor: GhidraScripts/python/ (see micids.py recipe in scratch; ~40 lines).
   0x5383 RequestCameraMVCStatusInfo    0x53c1 CameraPowerViewModeCtrlInfo
   0x6003 CheckRearCameraCtrlInfo       0x6807 LETDiagCameraDispStatusInfo
   0x6888 LETDiagRequestCameraDispStatus 0x6889 LETDiagRequestCameraChangeDisp
-Directions actually used in this build:
-  HU -> sub-CPU : 0x53c1 (HMIManager + Diag), 0x5381, 0x31a7
-  sub-CPU -> HU : 0x5301, 0x3126, 0x3127
-  0x5353 CameraConnectInfo appears NOWHERE in the sub-CPU image and its ctor is not
-  imported by any HU module - the ADPT state is not carried by that message here.
+  Used in this build: HU -> sub-CPU 0x53c1, 0x5381, 0x31a7; sub-CPU -> HU 0x5301, 0x3126,
+  0x3127. Every 0x53xx RX message routes to task 0x11 (routing table 0x18880).
+  PITFALL: MiconMsgLib ord 9934 looks like a power field but is the view-mode select
+  (Diag.exe 0x000dc3f4 writes only it, with 1/3/15).
 
-2. WHAT UICamera_Utility::vt11 WRITES
----------------------------------------------------------------
-vt11 (0x0015682c) writes six fields of CameraPowerViewModeCtrlInfo (0x53c1).  Diag.exe
-has an independent call site (0x000dc3f4) that writes ONLY ordinal 9934, with values
-1 / 3 / 15.  Three real values + 0xF ("no request") = the three camera modes, i.e.
-ord 9934 is the CAMERA_BIT0/BIT1 mode select.  Which of the remaining five setters (if
-any) is CAMERA_VCC is NOT established, so whether the HU ever commands the camera
-supply off is unknown.  PITFALL: ord 9934 looks like a power field but is the mode select.
-What does still hold: at HMIManager's single call site no field is ever written 0, and
-MiconMsg_RearCameraCtrlInfo (0x3124) is imported by no module in the image, so the HU
-only READS rear-camera control state (0x3126/0x3127) - it does not command it.
-
-3. SUB-CPU TABLES LOCATED  (image analysis/MEF_sections/SYS_INF_subcpu.bin,
-   V850:LE:32, VA = file offset + 0x14d00, Ghidra program crv-bcan:/SYS_INF_subcpu.bin)
---------------------------------------------------------------------------------------
-RX routing table  VA 0x18880 .. 0x18ab4, 141 records of 4 bytes:
-      { group, subid (= wire id), code, dest task }   (SubCPU-RTOS-Dispatch-Map.txt)
-  Base address is stored as a 32-bit word at VA 0x5ecf0.
-  Every 0x53xx message routes to task 0x11 => task 0x11 is the camera task:
-      code 0x04 0x5380   code 0x05 0x53c0   code 0x06 0x5381   code 0x07 0x53c1  <- HU's cmd
-      code 0x12 0x5383   code 0x13 0x53c5   code 0x14 0x53c6   code 0x15 0x53c7
-      code 0x16 0x53c8   code 0x17 0x5389   code 0x18 0x538a   code 0x19 0x53ca
-      code 0x1b 0x530b   code 0x22 0x6807
-  (task 0x18 receives the most messages: 23.)
-TX table  VA ~0x18400 .. 0x18880, 8-byte records:
-      { internal_msg_id, wire_id_hi, wire_id_lo, 0, builder_fn32 }
-  Relevant rows:
-      int 0x47 -> wire 0x5301 CameraPowerViewModeInfo     builder 0x05de78
-      int 0x48 -> wire 0x3127 RearCameraCtrlStatusInfo    builder 0x05de78
-      int 0x49 -> wire 0x5303 CameraMVCStatusInfo         builder 0x05de78
-  0x05de78 and 0x05ddf4 are the two GENERIC serializers (shared by most rows), so the
-  per-message payload is assembled by whoever POSTS the internal message, not here.
-
-4. GPIO ABSTRACTION LAYER LOCATED
----------------------------------
-Port registers are the 0xFFFFF400 block: Pn data at 0xFFFFF400+n, PMn (direction,
-1 = input) at 0xFFFFF420+n, PFCn at 0xFFFFF440+n.  Accesses are `st.b/set1/clr1/tst1
-rX, -0xNNN[r0]` (addr = 0x10000 + disp).  2890 MMIO accesses overall; 257 on port data
-regs P2..P7.
-    FUN_ram_00088ca6  = setPin(logical_pin_id, value)   <- 94 of those writes
-      switch over pin id; value 0 = drive low, 1 = drive high, 2 = release to input
-      (hi-Z), 4 = toggle.  This is the pin map.
-    smaller writers: FUN_ram_0008bd28 (9), FUN_ram_0008c000 (8), FUN_ram_0008751c (2),
-                     FUN_ram_0008bff6 (2), FUN_ram_0008810a (1)
-
-5. NEXT STEP
-------------
-On the fixed program gpio_set_pin has 73 calling functions
-(203 call sites, 59 distinct literal pin ids), all in the decompile dump
-firmware/analysis/decomp/crv-bcan/SYS_INF_subcpu.bin.c.
-  1. Find the code that posts TX internal id 0x47 (-> wire 0x5301 CameraPowerViewModeInfo).
-     Its payload is the sub-CPU's own view of camera power + view mode, so the buffer names
-     the state variable that mirrors CAMERA_VCC. Then: who writes it, and is that driven by
-     the BACK_LT input bit?
-  2. Read task 0x11's action routines for code 0x07 (0x53c1 CameraPowerViewModeCtrlInfo).
-  3. Map gpio_set_pin's literal pin ids to the connector-G camera pins.
-Fastest answer of all: put a meter on CAMERA_VCC and shift out of R.
+OPEN
+  * Who sends code 0x0c to task 0x11 (no direct poster found).
+  * Which HMIManager field (vt11's six setters) carries the power nibble; it does not change
+    the answer, since "0" only starts the 5-minute timer.

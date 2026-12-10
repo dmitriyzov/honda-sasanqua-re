@@ -115,3 +115,11 @@ fn,0x000adc18,ganet_group_msg,,build per-device message class 0x06 (0x0E flagged
 data,0x03ffd6c4,ganet_dev_table,byte[112],7 x 16-byte GA-Net device records: [0] unit addr low byte, [1] lo nibble = logical-device count / hi nibble = group, [2..6] logical devices, [7] flags (0x80 = +0x08 class)
 data,0x03ffd761,ganet_dev_count,byte,number of GA-Net device records (max 7); reset in link state 0x10
 data,0x03ffd648,ganet_link_state,byte,GA-Net link state (see ganet_link_sm)
+fn,0x00031af8,cam_power_up,,camera task 0x11 power-up: pin 0x72 (rear camera supply) and 0x6c on, rear state 2, timer 10 = 300000 ms
+fn,0x00031c60,cam_power_down,,camera task 0x11 power-down: pins 0x72 and 0x6c off
+fn,0x00031fcc,cam_power_req,,code 0x0a (timer 10 expiry) / 0x0c: set rear supply pin 0x72 per request; expiry turns it off
+fn,0x00031d0c,cam_post_power_view_info,,post internal 0x47 = wire 0x5301 CameraPowerViewModeInfo
+fn,0x000323e0,cam_power_view_info_build,,0x5301 payload: [1] rear power<<4|mode, [2] cam2, [3] cam3
+fn,0x000324b8,cam_set_view_pins,,rear view mode 1/2/3 -> pins 0x69/0x6a (CAMERA_BIT0/BIT1)
+fn,0x00032650,cam_timer,,camera task timer (id, ms, sub) via timer task 8; ms 0 cancels
+data,0x03ff9c82,cam_rear_power_state,byte,0 off / 1 on / 2 on with the 5-min timer running

@@ -93,9 +93,9 @@ ruled out statically. A bad sub-CPU flash is the hardest thing here to recover f
 you are specifically working on the sub-CPU, **drop `SYS_INF` from your package** — see
 [03-update-process.md](03-update-process.md).
 
-## Next step for the camera trace
+## Camera power
 
-Find the code that posts TX internal id `0x47` (→ wire `0x5301` `CameraPowerViewModeInfo`) —
-its payload is the sub-CPU's own view of camera power plus view mode — and the task-`0x11`
-action routines that handle `0x53c1` `CameraPowerViewModeCtrlInfo`. Both are greppable in the
-decompile dump.
+Task `0x11` owns the rear-camera supply (logical pin `0x72`): on at power-up, off at
+power-down or when its 5-minute timer expires; an HU power-0 request (`0x53c1`) only starts
+that timer. Nothing reads the reverse input on these paths. Full trace:
+[notes/Camera-SubCPU-Trace.txt](notes/Camera-SubCPU-Trace.txt).
