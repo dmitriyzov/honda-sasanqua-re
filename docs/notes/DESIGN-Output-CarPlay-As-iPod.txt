@@ -12,7 +12,8 @@ GOAL
   2012-14 DUET iMID (honda-imid-duet-re). Main-CPU-only, so it deploys by SD swap / USB flash
   of WinCE binaries with no sub-CPU write (no brick vector).
   Three effects: E1 report source = iPod, E2 feed CarPlay's Title/Artist/Album as iPod text,
-  E3 artwork (Phase 2). Owner's phasing: Phase 1 = E1 + E2, Phase 2 = E3.
+  E3 artwork (Phase 2; no stock path exists - see E3 below). Owner's phasing: Phase 1 =
+  E1 + E2, Phase 2 = E3.
 
 ARCHITECTURE (MEASURED; detail in Resona-Protocol-Phase1.txt, Resona-ExtDisp-Phase2.txt)
   * Resona RPC carries external-display content. Message = 7-byte header {src, dst, '$'=0x24,
@@ -103,20 +104,17 @@ E2 - THE TEXT (fully specified; bytes NOT yet authored)
     does not hold the track text (its DiPO "nowplaying" string @0x6e1f8 is a UI-video URL).
     B = register CarPlay as an iPod-type source - large surface, likely breaks CarPlay audio.
 
-E3 - ARTWORK (Phase 2; see USB-Artwork-to-iMID-MiconMsg.txt)
-  * The HU already fetches CarPlay artwork: NEventWatcher FUN_00231348 (ADCL
-    SeqGetArtworkImageRequest, opcode 0x14) is iAP-version-agnostic and parameterized by
-    format/size (INFERRED-strong).
-  * The iMID artwork wire to the sub-CPU is MiconMsg group 0x27 (Format 0x10 / Information
-    0x11 / Image 0x12, requests 0x90/0x91/0x92), a 3-stage pull, image chunked 5 + 251 bytes.
-  * HU-side producer: Player.exe AVMsg_USBArtworkFormatInfo / ...ImageInfo / ...ImageInfo
-    Image (sources UIPandora_ArtworkRequest.cpp, UIPandora_PlayingArtworkTask.cpp). Player
-    does not import MiconMsgLib, so it ships AVMsg_USBArtwork over RNCommLib; whether a
-    MiconMsgLib-importing process re-wraps it as group 0x27 is OPEN.
-  * E3 = a stateful pull responder answering Format -> Information -> Image with CarPlay art
-    chunks, as "iPod", only while CarPlay is active + Player idle. Roughly doubles the bridge
-    vs text, but bounded. Payoff OPEN: how 0x27 reaches the sub-CPU display path, and
-    whether the DUET-era iMID shows GA-Net artwork at all.
+E3 - ARTWORK: NO STOCK PATH (see USB-Artwork-to-iMID-MiconMsg.txt)
+  * The HU sends the iMID no image bytes for any source: the Resona ExtDisp path to GADISP
+    carries text + a HasArtwork flag only (INFERRED-strong, from MEASURED import/route/
+    handler checks). E2 already carries HasArtwork.
+  * MiconMsg group 0x27 (Format/Information/Image) is the HU PULLING art from a USB unit:
+    Player builds the Request* (0x279x) and parses the *Info (0x271x) replies (receive
+    switch 0x1cc90). The sub-CPU has no 0x27 route. Nothing to answer, nothing to feed.
+  * The HU does fetch CarPlay art for its own screen (NEventWatcher FUN_00231348, ADCL
+    opcode 0x14; INFERRED-strong). Getting it onto an iMID would need a new transport.
+  * On the owner's DUET iMID artwork is not on DUET at all. E3 is dropped unless a GA-Net
+    capture shows an image burst.
 
 CODE CAVES - checked against the MEF 2026-12-10; two of the four do NOT exist
   All four sit past the section's VirtualSize, in the slack before the page end. That slack
@@ -145,7 +143,7 @@ DEPLOYMENT (docs/03-update-process.md, LoadingApp-VersionGate.txt)
 
 REMAINING WORK
   Static: author E2 bytes (NEventWatcher producer post at FUN_002362e0; Player consumer hook
-  in cave 0x321600; the NEventBaseLib event id). Phase 2: the E3 responder and its transport.
+  in cave 0x321600; the NEventBaseLib event id). Phase 2 (E3): dropped, no stock path.
   Live (first flash + GA-Net capture): E1 takes effect (cluster in iPod context); title/
   artist/album SLOT ORDER (per-slot marker build); part-0x3d bus consistency; f1/f3/f4 poll
   cadence.

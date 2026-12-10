@@ -1,101 +1,95 @@
-USB/iPod album artwork -> iMID: what is known about the image path
+Album artwork -> iMID: does this head unit send the image at all?
 ==================================================================
-Current state as of 2026-12-09. Static analysis only; no firmware modified.
-Binaries: MEF_extracted/fs/Windows/{MiconMsgLib.dll, Player.exe, Tuner.exe,
-NEventWatcher.exe, NDeviceLib.dll}; sub-CPU image analysis/MEF_sections/SYS_INF_subcpu.bin.
+Current state as of 2026-12-10. Static analysis only; no firmware modified.
+Binaries: MEF_extracted/fs/Windows/{MiconMsgLib.dll, Player.exe, RNCommLib.dll, all *.exe/*.dll};
+sub-CPU image analysis/MEF_sections/SYS_INF_subcpu.bin.
 Grades: MEASURED / INFERRED / OPEN. Superseded reasoning is in git history.
 
-WHY AN IMAGE PATH MUST EXIST
-  On the 2015-16 display-audio setup the HEAD UNIT is the USB host, not the iMID, and the
-  Honda manuals show album art on both the HU screen and the iMID. The iMID cannot pull art
-  from the phone, so the HU must push it. The RN_ExtDisp now-playing TEXT path carries only a
-  HasArtwork boolean (mask 0x20), never image bytes - the image has its own message family.
+ANSWER
+  No image path from this head unit to the iMID exists in the main-CPU code. Every channel
+  from the main CPU to the sub-CPU's display task carries text, numbers and a HasArtwork
+  flag, never image bytes. The MiconMsg "USB artwork" family that looked like the image path
+  runs the other way (the head unit PULLS art from a USB unit) and is not used toward the
+  iMID. INFERRED-strong, built on the MEASURED points below.
+  Prediction: on a 2015-16 touchscreen car (this HU + the non-DUET iMID) the iMID artwork
+  tile is a generic placeholder driven by the HasArtwork flag, not the album's own art.
+  What would overturn it: a GA-Net capture from such a car showing a large sustained burst
+  after a track change, or image bytes found in one of the untraced blobs under OPEN.
 
-THE MESSAGE FAMILY (MEASURED - classes, wire ids and layout from MiconMsgLib.dll)
-  MiconMsg group 0x27 is the USB group (USBStatus*, USBKeyCmdInfo, and artwork). Artwork:
+WHY IT LOOKED LIKE A PUSH (and why that was wrong)
+  Honda manuals show an artwork tile on the iMID for touchscreen cars, where the iMID has no
+  USB port, so the image "had to" come from the HU. MiconMsgLib has an artwork family:
     RequestUSBArtworkFormat       0x27/0x90  <->  USBArtworkFormatInfo        0x27/0x10
     RequestUSBArtworkInformation  0x27/0x91  <->  USBArtworkInformationInfo   0x27/0x11
-    RequestUSBArtworkImage        0x27/0x92  <->  USBArtworkImageInfo         0x27/0x12
-                                                  USBArtworkImageInfoImage    0x27/0x12
-                                                  USBArtworkImageInfoData     0x27/0x12
-  (group/subid = obj+4/+5 set by each ctor; full map: tools/ghidra/CtorClass.java.
-   Request = 0x80|n, Info = n, as everywhere in MiconMsg.)
-  It is a 3-stage pull, Format -> Information -> Image, mirroring Apple's iAP artwork model
-  (iAP side in NEventWatcher: NApdADCLGetArtworkImageCommand, SEQArtworkImageResponse,
-  ArtworkImageAllocBinaryBuffer, GetArtworkImageDataSize).
-  The image is CHUNKED (USBArtworkImageInfoData methods): 256-byte message buffer = 5-byte
-  header + up to 251 payload bytes; serialize = header[5] + payload[length-5]. A 1-4 kB
-  thumbnail is ~5-20 chunks.
-  "USB" = iPod-over-USB and USB files (source ids 0x75 / 0x63, AV-AudioSource-ID-Table).
-  CarPlay emits no metadata on this HU today (see DESIGN-Output-CarPlay-As-iPod.txt).
+    RequestUSBArtworkImage        0x27/0x92  <->  USBArtworkImageInfo(Image/Data) 0x27/0x12
+  (ids MEASURED with tools/micon/micon_msg_ids.py). Across MiconMsg, Request* = the head unit
+  asks and *Info = the answer, so this family is the HU asking something else for artwork.
 
-NOT THE HU-OWN-SCREEN PATH (MEASURED)
-  Player.exe and Tuner.exe also have UIAV_WriteSharedMemoryJpegRequest / ...BitmapRequest:
-  the shared-memory handoff to the HU's own compositor (HMIManager / GraphicsService),
-  internal to the main CPU. Unrelated to the iMID.
+MEASURED
+  1. No module imports any MiconMsg artwork constructor (ordinals 1160-1162, 1219-1225,
+     2355-2356, 2413-2418, 2467, 5290, 8599, 9075-9220, 9449 - the full Artwork set). Same
+     for every MiconMsg_GaNet* class (GaNetDataInfo, SlaveInfo, KeyCmd, Status...), and no
+     binary except MiconMsgLib.dll contains the string "GaNet" at all. Method: export
+     ordinal -> constructor -> vtable -> RTTI name, then every PE's import table
+     (Diag/HMIManager/Communication/CarPlay/Misc/AV import MiconMsgLib; none of these).
+  2. Player.exe handles the 0x27 artwork ids as INCOMING data. Receive switch at 0x1cc90
+     tests the message id (msg+20) against 0x2701, 0x2710, 0x2711, 0x2700, 0x2400...; on
+     0x2710 it builds AVMsg_USBArtworkFormatInfo (vtable 0x34cd24, id bytes 27/10), fills it
+     from msg+24/msg+28 (data, length; FUN_00053e48) and calls this->vt+0x378. The same block
+     does 0x2711 / 0x2712 (InformationInfo / ImageInfo, ImageInfoImage, ImageInfoData). The
+     Request* objects (AVMsg_RequestUSBArtworkInformation 0x352f08, ...Image 0x352eec) live
+     in FUN_000bf57c / FUN_00053618, i.e. Player builds the requests. Direction: art flows
+     INTO the head unit. The sub-CPU's MiconMsg routing table (@0x18880) has no group 0x27,
+     so nothing on this car answers it: the family is carried over from a platform where
+     USB hangs off another controller.
+  3. The display path to the iMID is Resona: RN_ExtDisp_<source> notifies -> RN_GADISP on
+     the sub-CPU (Resona-Protocol-Phase1.txt). For iPod only f0, f2, f5 go to GADISP; the
+     GADISP requests f1/f3/f4 land in UIExtDispService vt+0x210/0x218/0x220 (0x371b4,
+     0x372fc, 0x3741c) and answer by resending f0, f2 and the f5 track fields - no artwork
+     function exists. The f5 track struct is text blobs + six u32 + a date + HasArtwork
+     (bool, mask 0x20) + one more blob (mask 0x100, resent on each track change). That blob
+     is copied from the cache (+0x160) with the same string-copy routine (FUN_000b5844) as
+     the title/artist fields.
+  4. The Resona blob writer (RNCommLib ordinal 128, 0x41c53294) is a generic
+     [u8 type][u16 len][bytes] writer, so a blob COULD hold binary data up to 64 KB - which
+     is why item OPEN-1 matters. No ExtDisp stub uses any other byte-array writer (ordinals
+     used: 119/130/131/132/133/134 scalars and u32[10], 128 blobs).
+  5. Artwork the HU itself shows goes to its own compositor through shared memory
+     (UIAV_WriteSharedMemoryJpegRequest / ...BitmapRequest in Player/Tuner). Internal to the
+     main CPU.
 
-THE CHAIN
-  iPod/USB device -> HU main CPU (NEventWatcher ADCL artwork fetch)       [MEASURED names]
-  -> MiconMsg group 0x27 Format/Information/Image over SCIF to the sub-CPU [MEASURED ids,
-     transport INFERRED]
-  -> sub-CPU -> iMID over GA-Net                                          [OPEN, see below]
-  The 3-5 s text-first, art-later first paint the owner sees fits a chunked transfer over a
-  slow serial path (INFERRED; not a wire measurement).
+ON THE CAR THIS PROJECT TARGETS (old DUET iMID)
+  Artwork is not on DUET (measured, honda-imid-duet-re) and the HU drives no DUET. There, the
+  iMID is the USB host and draws art it pulled itself. Nothing in this HU would supply art
+  for CarPlay either way.
 
-SUB-CPU SIDE: WHAT IS KNOWN (see SubCPU-RTOS-Dispatch-Map.txt)
-  * The iMID display path is GADISP (task 0x0b) -> task 0x1d -> disp_frame_build (own 0x100,
-    dest 0x1ff/0x100+n) -> the V850's on-chip IEBus controller @0xFFFFF360
-    (SubCPU-DisplayTask-0x1d-which-wire.txt). Track text uses class-0x60 messages; artwork,
-    if it goes to the iMID, must leave through the same controller via some other sender.
-  * Group 0x27 is NOT in the sub-CPU MiconMsg routing table @0x18880 (which covers groups
-    11 12 13 21 22 23 24 2a 31 39 3a 51 53 55 56 57 59 5a 60 61 67 68 69 6b 71). How the
-    sub-CPU receives 0x27 is OPEN (another dispatch path, or not handled by this build).
-  * PITFALL: on the V850 the byte values 0x27/0x12 are heavily overloaded (display-state
-    codes, source-id selectors in FUN_00044dc4 / FUN_00041960). A raw-constant search does
-    not find the artwork receiver.
-  * PITFALL: task 0x35 / csib_fda0_engine (CSIB @0xFFFFFDA0) is the radio-tuner/module link,
-    not GA-Net. Its content-agnostic, type-tagged descriptor transport looks like a generic
-    bus engine but carries task 0x3f's tuner session and task 0x40/0x1b frames.
+CONSEQUENCE FOR THE CarPlay-AS-iPod MASQUERADE
+  E3 as first specified (answer a 0x27 Format -> Information -> Image pull with CarPlay art)
+  has nothing to plug into: no one on this car asks for it and the iMID path doesn't carry
+  it. The most the stock path can show is the HasArtwork flag (E2 already carries it).
+  The HU does fetch CarPlay art for its own screen (NEventWatcher FUN_00231348, ADCL
+  SeqGetArtworkImageRequest, opcode 0x14; INFERRED-strong), but delivering it to any iMID
+  would need a new transport, not a stock one.
 
-THE GA-Net MiconMsg FAMILY (GaNet-MiconMsgLib-and-BusAgnostic.txt)
-  MiconMsgLib also has MiconMsg_GaNet*: GaNetKeyCmd, GaNetSlaveInfo/SystemInfo/
-  RequestGaNetSlaveSystem, GaNetStatus, and MiconMsg_GaNetDataInfo (a generic opaque GA-Net
-  data frame). Whether artwork chunks are wrapped in GaNetDataInfo or re-framed inside the
-  sub-CPU is OPEN.
+OPEN
+  1. The remaining Resona blobs routed to GADISP were not traced to their source: iPod f5
+     mask 0x100 (string-copied, so probably text), AudioFile f3, Pandora f3, DVD f7. A
+     binary image in one of them would overturn the answer.
+  2. Whether the sub-CPU's GADISP / task 0x1d does anything with HasArtwork beyond passing a
+     flag on GA-Net. The first GA-Net capture shows it.
+  3. What the 2015-16 iMID actually draws for HasArtwork=1 (placeholder vs. real art). Anyone
+     with that car can check by eye: does the iMID tile match the album?
 
-CARPLAY-AS-iPod: WOULD THE IMAGE COME ALONG? (for Phase 2 of the masquerade)
-  Q1 - Does the HU already fetch CarPlay artwork? YES, INFERRED-strong. NEventWatcher's
-    artwork fetch is a generic ADCL command, not iAP-version-gated: FUN_00231348
-    (SeqGetArtworkImageRequest handler) builds a 0x20-byte request (opcode 0x14, carrying
-    format + index from the format object at +0x10..+0x1c) and sends it via the ADCL
-    transport; there is no iAP1/iAP2 branch, and CarPlay (iAP2) runs the same
-    StartNowPlaying -> GetTrackInfo -> HasArtwork -> GetArtworkImage sequence (shared class
-    NVideoPlayerDeviceDShowIPodCarPlay). Not proven: that the sequencer's state table
-    enables the artwork branch for a projection source. The request carries the wanted
-    format/size, so art can be fetched at the iMID's format (little or no transcode).
-  Q2 - Can Player's producer be fed from a non-iPod source? PARTIAL. Player has its own
-    AVMsg_USBArtworkImageInfoData / ...Image (vtables 0x352ed0 / 0x34cd08; producer sites
-    ~0x54108/0x54290 indirect-call thunks, ~0x1dc50 a factory); the source binding was not
-    decompiled. Not gating: a bridge can answer the 0x27 pull itself.
-  Effort on top of the text masquerade: roughly doubles it but is bounded - a stateful pull
-  responder (Format -> Information -> Image), chunking into 5+251-byte frames, routing
-  CarPlay art bytes out of NEventWatcher, and answering as "iPod" only while CarPlay is
-  active and Player's iPod source is idle. Risk: if the sequencer does not fetch art for a
-  projection source, the fetch must be triggered too.
-
-OPEN (in order)
-  1. How group 0x27 reaches the sub-CPU's GADISP / task 0x1d path (it is not in the 0x18880
-     routing table). Read task1d_display_link / disp_link_process / disp_frame_build in the
-     decompile dump for the frame layout, then look for a second dispatch path for 0x27.
-  2. The on-wire artwork frame format to the iMID. A GA-Net capture after a track change
-     (artwork = the big sustained burst; text frames are small) confirms the bus and gives
-     the format in one go.
-  3. Whether this is active when driving the owner's DUET-era iMID at all.
+PITFALLS
+  * Do not read MiconMsg group 0x27 as an HU->iMID push. Request* = HU asks; Player parses
+    the *Info replies (receive switch at 0x1cc90).
+  * "Not imported" does not by itself prove a message unused: Player handles 0x27xx without
+    importing MiconMsgLib, through its own AVMsg_* copies. Check AVMsg_* classes too.
+  * On the V850 the byte values 0x27/0x12 are heavily overloaded (display-state codes,
+    source-id selectors in FUN_00044dc4 / FUN_00041960). A raw-constant search finds noise.
+  * Task 0x35 / csib_fda0_engine (CSIB @0xFFFFFDA0) is the tuner/module link, not GA-Net.
 
 CROSS-LINKS
-  SubCPU-RTOS-Dispatch-Map.txt (sub-CPU tasks, display path), GaNet-MiconMsgLib-and-
-  BusAgnostic.txt, DESIGN-Output-CarPlay-As-iPod.txt, honda-imid-duet-re reference/ga-net.md
-  and docs/notes/GA-Net-HANDOFF.txt, analysis/NEventWatcher-iAP2-Metadata-Trace.txt,
-  NDeviceLib-TrackMetadata-Type-Trace.txt. RTTI addresses for the artwork classes (this
-  build): FormatInfo vftable 0x419e8dbc, ImageInfoImage 0x419e8e50, ImageInfoData
-  0x419f1d68; chunk methods Init 0x419dd988, SetData 0x419dd9d4, Serialize 0x419dd944.
+  Resona-Protocol-Phase1.txt, Resona-ExtDisp-Phase2.txt, SubCPU-DisplayTask-0x1d-which-
+  wire.txt, GaNet-MiconMsgLib-and-BusAgnostic.txt, DESIGN-Output-CarPlay-As-iPod.txt,
+  honda-imid-duet-re docs/01-duet-imid-bridge.md and reference/ga-net.md.

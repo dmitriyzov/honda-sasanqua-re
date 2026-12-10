@@ -57,8 +57,10 @@ are listed in [notes/SubCPU-RTOS-Dispatch-Map.txt](notes/SubCPU-RTOS-Dispatch-Ma
 | 0x53c5 | 0x13 | 0x530b | 0x1b |
 | 0x53c6 | 0x14 | 0x6807 | 0x22 |
 
-Groups not in this table (for example `0x27` USB/artwork, `0x2f` GA-Net) are received some
-other way — open.
+Groups not in this table (for example `0x27` USB/artwork, `0x2f` GA-Net) are not routed by
+it. Group `0x27` artwork is the head unit *pulling* art from a USB unit, and no head-unit
+module uses the `0x2f` GA-Net classes, so neither is needed on this car
+([notes/USB-Artwork-to-iMID-MiconMsg.txt](notes/USB-Artwork-to-iMID-MiconMsg.txt)).
 
 **TX table** — ~VA `0x18400`–`0x18880`, records `{internal_id, hi, lo, 0, builder32}`:
 int `0x47` → wire `0x5301`, int `0x48` → `0x3127`, int `0x49` → `0x5303`.

@@ -213,5 +213,6 @@ OPEN
     and whether the old DUET iMID does anything with page 0x34.
   * IEBus mode on this car (PSR 0x80 / F348 0x13 meanings, or the bit period on a capture),
     and exactly how a multi-frame message's length fields look on the wire.
-  * How artwork (MiconMsg group 0x27) leaves the sub-CPU - not through the class-0x60 text
-    frames; look for a bulk sender into the same message slots.
+  * Whether task 0x1d puts the iPod HasArtwork flag on GA-Net. No image bytes reach the
+    sub-CPU from the main CPU (USB-Artwork-to-iMID-MiconMsg.txt), so there is no artwork
+    sender to look for.

@@ -20,7 +20,7 @@ described in [05-subcpu-v850.md](05-subcpu-v850.md).
 | `0x12` | vehicle info into the HU: `ShiftInfo`, `ILLInfo`, `CarTimeInfo` (`0x06`, poll `0x86`) |
 | `0x21` | audio mode / status / ANC / premium amp |
 | `0x22` | radio display data, `RadioTimeInfo` |
-| `0x27` | USB: status, key commands, artwork (`0x10`/`0x11`/`0x12`, polls `0x90`/`0x91`/`0x92`) |
+| `0x27` | USB: status, key commands, artwork (`0x10`/`0x11`/`0x12`, polls `0x90`/`0x91`/`0x92`; the HU asks, so art flows *into* the HU — not an iMID path) |
 | `0x2f` | GA-Net slave network: slave/system info, status, key commands, generic data |
 | `0x51` | system/vehicle: car speed, inside temperature, system time (`0x0b`, change `0xcb`), B-CAN send (`0x07`) / receive |
 
