@@ -47,9 +47,11 @@ MEASURED
      GADISP requests f1/f3/f4 land in UIExtDispService vt+0x210/0x218/0x220 (0x371b4,
      0x372fc, 0x3741c) and answer by resending f0, f2 and the f5 track fields - no artwork
      function exists. The f5 track struct is text blobs + six u32 + a date + HasArtwork
-     (bool, mask 0x20) + one more blob (mask 0x100, resent on each track change). That blob
-     is copied from the cache (+0x160) with the same string-copy routine (FUN_000b5844) as
-     the title/artist fields.
+     (bool, mask 0x20) + one more blob (mask 0x100, resent on each track change). All six
+     blobs go into the cache through FUN_000b5844 (setter FUN_0006dc9c: +0x12c..+0x13c and
+     +0x160), which CAPS each at 0x80 = 128 bytes, trimming on a UTF-8 character boundary
+     when the type byte is 6. Every iPod field the iMID can receive is <= 128 bytes of text:
+     no room for an image.
   4. The Resona blob writer (RNCommLib ordinal 128, 0x41c53294) is a generic
      [u8 type][u16 len][bytes] writer, so a blob COULD hold binary data up to 64 KB - which
      is why item OPEN-1 matters. No ExtDisp stub uses any other byte-array writer (ordinals
@@ -72,9 +74,17 @@ CONSEQUENCE FOR THE CarPlay-AS-iPod MASQUERADE
   would need a new transport, not a stock one.
 
 OPEN
-  1. The remaining Resona blobs routed to GADISP were not traced to their source: iPod f5
-     mask 0x100 (string-copied, so probably text), AudioFile f3, Pandora f3, DVD f7. A
-     binary image in one of them would overturn the answer.
+  1. The remaining non-iPod Resona blobs routed to GADISP were not traced to their source:
+     AudioFile f3, Pandora f3, DVD f7. A binary image in one of them would overturn the
+     answer for that source (not for iPod - see MEASURED 3).
+  4. Provenance: this is the owner's UNOFFICIAL CarPlay build (Sasanqua_US, 1.E201.58).
+     The 2015-16 CR-V touchscreen car in the owner's manual ran Honda's stock build, which
+     we do not have. The analysed path (Resona ExtDisp -> GADISP, MiconMsgLib) is platform
+     code and very likely identical, but that is INFERRED. A stock-build image of
+     Player.exe / MiconMsgLib.dll / the SYS section would settle it.
+  5. Honda's manual shows an artwork tile on the iMID of a touchscreen car (owner has seen
+     it). Consistent with this analysis only if the tile is a placeholder or the picture
+     is a reused illustration. This is the strongest evidence against the answer.
   2. Whether the sub-CPU's GADISP / task 0x1d does anything with HasArtwork beyond passing a
      flag on GA-Net. The first GA-Net capture shows it.
   3. What the 2015-16 iMID actually draws for HasArtwork=1 (placeholder vs. real art). Anyone
