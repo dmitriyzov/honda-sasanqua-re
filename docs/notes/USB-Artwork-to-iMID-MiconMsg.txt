@@ -82,9 +82,13 @@ OPEN
      we do not have. The analysed path (Resona ExtDisp -> GADISP, MiconMsgLib) is platform
      code and very likely identical, but that is INFERRED. A stock-build image of
      Player.exe / MiconMsgLib.dll / the SYS section would settle it.
-  5. Honda's manual shows an artwork tile on the iMID of a touchscreen car (owner has seen
-     it). Consistent with this analysis only if the tile is a placeholder or the picture
-     is a reused illustration. This is the strongest evidence against the answer.
+  5. Honda's 2015-16 CR-V manual shows an artwork tile on the iMID under "Models with
+     touchscreen". CHECKED 2026-12-10 (owner's photos of both iPod pages): that inset is
+     the SAME illustration as the "Models with one display" page - identical
+     "123456 of 600000", Song/Genres/Artists AAA, guitarist drawing, "NW 12:34", status
+     icons. A reused graphic, so it is not evidence for or against artwork on the
+     touchscreen car's iMID. (The one-display car's iMID is the USB host and pulls real
+     art itself.) A real touchscreen car or a GA-Net capture is still the only test.
   2. Whether the sub-CPU's GADISP / task 0x1d does anything with HasArtwork beyond passing a
      flag on GA-Net. The first GA-Net capture shows it.
   3. What the 2015-16 iMID actually draws for HasArtwork=1 (placeholder vs. real art). Anyone
