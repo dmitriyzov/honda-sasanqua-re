@@ -19,8 +19,10 @@
 #
 # USAGE
 #   python3 -I camera_exitdelay_patch.py <SwUpdate.mef|HMIManager.exe> --verify
-#   python3 -I camera_exitdelay_patch.py <file> --ms 5120 --out <patched-copy>
-#   python3 -I camera_exitdelay_patch.py <file> --restore --out <copy>     # back to 300 ms
+#   python3 -I camera_exitdelay_patch.py <file> --ms 5120 --fix-stale-timer --out <patched-copy>
+#   python3 -I camera_exitdelay_patch.py <file> --restore --out <copy>     # back to 300 ms + stock onExit
+#   --fix-stale-timer: one more 4-byte change (RearDeley onExit -> timer stop); required for any
+#   delay long enough that R -> D -> R can happen inside it.
 #
 #   For SwUpdate.mef: patch a COPY, then run  mef_repack.py <copy> <final.mef>  to fix the
 #   NAVI section checksum, the header checksum and the size field (the exe lives in NAVI,
@@ -40,18 +42,40 @@ MOV_R5    = 0xe5          # high byte of  mov #imm,r5
 SHLL2_R5  = 0x4508
 SHLL8_R5  = 0x4518
 
-def find_anchor(b):
+# STALE-TIMER FIX (docs/notes/Camera-ExitDelay-Note.txt section E).
+# RearDeleyHONDA's vtable (.rdata 0x7397a4) is preceded by its RTTI locator; slot 2 (onExit) is
+# the bare rts 0x11014, so leaving the state never stops its timer. The fix points slot 2 at
+# 0x1772ec, an existing helper "r4 = this->+0x0c; if (r4) { r4->+0x2c = 0; timer stop }" that
+# SwitchStatePowerControl(HONDA) already use as their onExit.
+VT_ANCHOR = struct.pack("<III", 0x00b83124, 0x001647b0, 0x00178a18)   # COL, slot0, slot1 (onEntry)
+VT_SLOT2_OFF = len(VT_ANCHOR)
+ONEXIT_STOCK = 0x00011014
+ONEXIT_FIXED = 0x001772ec
+HELPER_CODE = bytes.fromhex("43544824058900e33b1403d332632b4309000b0009000900")  # code at 0x1772ec
+
+def find_unique(b, pat, what):
     hits = []
     start = 0
     while True:
-        i = b.find(ANCHOR, start)
+        i = b.find(pat, start)
         if i < 0:
             break
         hits.append(i)
         start = i + 1
     if len(hits) != 1:
-        raise SystemExit(f"anchor found {len(hits)} times - wrong file or unexpected build")
+        raise SystemExit(f"{what} found {len(hits)} times - wrong file or unexpected build")
     return hits[0]
+
+def find_anchor(b):
+    return find_unique(b, ANCHOR, "onEntry anchor")
+
+def read_onexit(b):
+    find_unique(b, HELPER_CODE, "timer-stop helper (0x1772ec)")   # the target must be the code we expect
+    v = find_unique(b, VT_ANCHOR, "RearDeleyHONDA vtable")
+    slot = struct.unpack_from("<I", b, v + VT_SLOT2_OFF)[0]
+    if slot not in (ONEXIT_STOCK, ONEXIT_FIXED):
+        raise SystemExit(f"unexpected onExit {slot:#x} at {v + VT_SLOT2_OFF:#x}")
+    return v + VT_SLOT2_OFF, slot
 
 def read_state(b, a):
     mov   = struct.unpack_from("<H", b, a + IMM_OFF)[0]
@@ -73,21 +97,36 @@ def main():
     ap.add_argument("--ms", type=int, help="new exit delay in ms (multiple of 256, 256..32512)")
     ap.add_argument("--out")
     ap.add_argument("--verify", action="store_true")
-    ap.add_argument("--restore", action="store_true", help="restore the stock 300 ms")
+    ap.add_argument("--restore", action="store_true", help="restore the stock 300 ms and onExit")
+    ap.add_argument("--fix-stale-timer", action="store_true",
+                    help="also point RearDeley's onExit at the timer-stop helper (needed for long delays)")
     a = ap.parse_args()
 
     b = bytearray(open(a.target, "rb").read())
     anchor = find_anchor(b)
     imm, scale, ms = read_state(b, anchor)
+    slot_off, onexit = read_onexit(b)
     print(f"{a.target}: anchor @ {anchor:#x}  "
           f"mov #{imm},r5 @ {anchor+IMM_OFF:#x} ; shift x{scale} @ {anchor+SHIFT_OFF:#x}  "
           f"=> exit delay {ms} ms")
-    if a.verify or (a.ms is None and not a.restore):
+    print(f"  RearDeley onExit @ {slot_off:#x} = {onexit:#x} "
+          f"({'stale-timer FIX applied' if onexit == ONEXIT_FIXED else 'stock: bare rts, stale timer'})")
+    if a.verify or (a.ms is None and not a.restore and not a.fix_stale_timer):
         return 0
     if not a.out:
         raise SystemExit("--out is required when patching (never patch in place)")
 
     if a.restore:
+        struct.pack_into("<I", b, slot_off, ONEXIT_STOCK)
+    elif a.fix_stale_timer:
+        struct.pack_into("<I", b, slot_off, ONEXIT_FIXED)
+    elif a.ms is not None and a.ms > 1000 and onexit != ONEXIT_FIXED:
+        print("WARNING: delay > 1 s without --fix-stale-timer: R->D->R inside the hold drops the "
+              "camera while still in reverse")
+
+    if a.ms is None and not a.restore:
+        new_imm, new_shift, new_ms = imm, (SHLL8_R5 if scale == 256 else SHLL2_R5), ms
+    elif a.restore:
         new_imm, new_shift, new_ms = 75, SHLL2_R5, 300
     else:
         if a.ms % 256 or not (256 <= a.ms <= 32512):

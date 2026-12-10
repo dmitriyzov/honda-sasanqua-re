@@ -157,3 +157,33 @@ byte sum returns to stock (0x879bd525), since the +0x27 offsets the patch's -0x2
 Rebuild any package with the current tools and audit it before use:
   python3 -I tools/mef/mef_audit.py SwUpdate.mef <package>
 The rollback v0150 is unaffected (stock payload, internal checksum correct).
+
+================================================================================
+2026-12-10 — 5 s + STALE-TIMER FIX BUILD (supersedes every earlier package)
+================================================================================
+SwUpdate-cam5120-stalefix-v0150.mef
+  sha256 b1eb8fd6db825e554d0bfecca10cad18d08215813e10889d821bc90b3c40e82b
+  210,535,935 bytes   VER=0150 / 1.E201.60   sections NAVI, SSI, DATA x3 (SYS + LDA dropped)
+SwUpdate-STOCK-rollback-v0151.mef
+  sha256 db2821703fd891c45222ad6e4e87e72b470650c28a18739f8c1f3de48074e1df
+  VER=0151 / 1.E201.61, stock payload, SYS + LDA dropped. Flash only AFTER the 0150 package.
+Pipeline (from SwUpdate.mef, sha256 matches baselines/SHA256.txt):
+  camera_exitdelay_patch.py SwUpdate.mef --ms 5120 --fix-stale-timer --out c1.mef
+  mef_bump_version.py c1.mef c2.mef --ver 0150 --ver-str 1.E201.60
+  mef_repack.py c2.mef final.mef --drop SYS_INF,LDA_INF   (fixes NAVI internal + section +
+                                                           header checksums, binary TOC)
+  rollback: mef_bump_version.py SwUpdate.mef r2.mef --ver 0151 --ver-str 1.E201.61 ;
+            mef_repack.py r2.mef final.mef --drop SYS_INF,LDA_INF
+Payload changes vs stock - eight bytes, all in NAVI:
+  0x00001004..06  7b 6e 9b -> ca 0b 85   NAVI image checksum 0x669b6e7b -> 0x66850bca
+  0x0323ac40      4b -> 14               mov #75,r5 -> mov #20,r5
+  0x0323ac48      08 -> 18               shll2 r5 -> shll8 r5            = 5120 ms
+  0x037fb9ac..ae  14 10 01 -> ec 72 17   RearDeley onExit 0x11014 -> 0x1772ec (timer stop)
+Checks: tools/mef/mef_audit.py passes both packages (header, size, every section, NAVI/SSI
+  internal, binary TOC). Restoring the camera package's payload with --restore leaves NAVI
+  identical to stock except the internal-checksum block, so nothing else rode along.
+NAVI image header +0x4a holds a 6-byte value (e4 8b 11 a6 26 a6; SSI has its own) that
+  matches no common hash of the image (CRC-32, Adler-32, 16-bit sums, XOR, MD5/SHA-1/SHA-256
+  prefixes) - most likely a build ID or timestamp. Left unchanged.
+Older packages in firmware/ renamed *.DO-NOT-FLASH (cam2048, cam2048-v014F, cam5120-v014F:
+  stale NAVI checksum) and *.OBSOLETE (rollback v0150: same version as the new package).

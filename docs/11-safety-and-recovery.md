@@ -21,16 +21,25 @@ Dropping `SYS_INF` and `LDA_INF` from the package removes rows 2 and 3 entirely.
 **The stock payload, re-flashed over USB with a higher version number.** The updater
 (`LoadingApp.exe`) has no version check, but the prompt in `Diag.exe` refuses a package whose
 version is the same as or older than the installed one, with no dialog
-([14-update-detection.md](14-update-detection.md)). So once a test package at `014F` is
-installed, the unmodified stock `SwUpdate.mef` (`014E`) is refused; the rollback must carry a
-strictly higher version. `firmware/SwUpdate-STOCK-rollback-v0150.mef` is exactly that: stock
-payload, version `0150`, SYS and LDA dropped. Re-bump it whenever a test package reaches its
-version. Put it on a second USB stick *before* flashing anything, not after. Keep the
-original stock file too, verified against `baselines/SHA256.txt`, as the source for any
-re-bump. Check any package with `tools/mef/mef_audit.py` before copying it to a stick.
+([14-update-detection.md](14-update-detection.md)). So once a test package is installed,
+the unmodified stock `SwUpdate.mef` (`014E`) is refused; the rollback must carry a strictly
+higher version than the test package. Current pair: `SwUpdate-cam5120-stalefix-v0150.mef`
+and `SwUpdate-STOCK-rollback-v0151.mef` (stock payload, SYS and LDA dropped). Re-bump the
+rollback whenever a test package reaches its version. Put it on a second USB stick *before*
+flashing anything, not after. Keep the original stock file too, verified against
+`baselines/SHA256.txt`, as the source for any re-bump. Check any package with
+`tools/mef/mef_audit.py` before copying it to a stick.
 
 This works because `LoadingApp.exe` lives in NOR and runs pre-OS. If your package never
 writes NOR, the recovery mechanism cannot be damaged by the thing you are doing.
+
+**The one case this does not cover:** a NAVI image that installs but does not boot. The USB
+prompt that starts a rollback lives in `Diag.exe`, inside NAVI. Whether the NOR boot loader
+falls back to the updater when the OS fails is not in our files (`LoadingApp` takes its
+`loading_kflg` hand-off from a service it does not contain). So keep NAVI changes minimal
+and make every integrity value right: NAVI's internal image checksum (`~` sum of 32-bit
+words at NAVI+4) is the one a boot loader would check. `mef_repack.py` sets it and
+`mef_audit.py` verifies it.
 
 ## What is NOT a rollback
 
