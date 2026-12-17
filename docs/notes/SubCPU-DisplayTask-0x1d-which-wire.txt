@@ -147,6 +147,49 @@ ENUMERATION (ganet_link_sm 0xab220, state byte 0x03ffd648; code MEASURED, meanin
   0x16, 0x26, 0x36, 0x07, 0x15, 0x19, 0x11, 0x21, 0x31, 0x51; 0x1E (fixed target);
   0x0E/0x1E/0x2E (class 0x17).
 
+WHEN THE HU ACCEPTS INCOMING FRAMES (MEASURED from the code, 2026-12-17)
+  The controller acknowledges a frame addressed to 0x100 only while BCR (F360) = 0x88
+  ("enabled + slave receive"). BCR is set by:
+    iebus_hw_enable(addr, mode) 0x88108: mode 1 -> BCR stays 0; any other mode -> 0x88.
+    FUN_000a8624(m) = iebus_hw_enable(own address, m). iebus_tx_start calls it with 1 and
+      then writes 0xC0 / 0xE0 (master request, no slave-receive bit) for the transmission;
+      both ISRs call it with 0 when a frame ends, so receive is back on between sends.
+    FUN_000a8608 -> iebus_hw_init 0x880b4: BCR = 0, controller OFF. Called in link state 0
+      (ganet_link_sm, which also sets GPIO 0x7b low) and by task 0x1d's reset (case 2).
+  The link drops to state 0 (controller off, every incoming frame NAKed) when:
+    * FUN_000a8734, run on every task-0x1d tick: FUN_000c9c74(0) < 5. That reads the
+      sub-CPU's current audio source byte (0x03ffe122 = gp+0x6016, the byte the "source
+      kind" in SubCPU-Phase3.txt is copied from; 0x25 is reported as 10, 4 as 2). So with
+      the audio source in any of the non-source values 0-4 the GA-Net link is held off.
+    * a link-down command: task-0x1d request type 2 -> FUN_000adfb4(.., 0x40) -> states
+      0x40 -> 0x41 -> 0 (FUN_000b0a28(0xf, 0xc, ..) notifies on the way).
+    * task 0x1d reset (rtos_dispatch case 0x1d, arg 2).
+  The link starts (state 0x10, receive on) only on task-0x1d request type 1 ->
+  FUN_000adfb4(0, 0x10, ..).
+  Car evidence: the first clean display-audio capture (honda-imid-duet-re GA-Net-HANDOFF,
+  2026-12-17, taken while a flat battery made the HU reboot) shows the HU's enumeration
+  broadcast, then 0x132 -> 0x100 NAKed 17 times at the slave-address ack, 4.3 s later.
+  Which of the conditions above held then is OPEN; a capture on a healthy battery decides.
+
+WHO GETS TEXT -- AND WHY THE OLD iMID MAY NOT QUALIFY
+  The display steps of ganet_link_sm (states 0x50 and 0x70) call ganet_dev_lookup for the
+  logical IDs 0x01, 0x11, 0x21 ... 0x61 and skip the display work when no registered device
+  lists one (-> 0x52 / 0x72). ganet_enum_add_device stores a reply's data[1] & 0x0F as the
+  logical-device count and data[2..] as the IDs.
+  MEASURED on the STOCK radio (same bus, same iMID): 0x132 answers the enumeration with
+  {01 01 32 ck} = one logical device, 0x32; 0x119 answers {01 01 19 ck} = 0x19. Neither is
+  in the 0x01..0x61 set. In that system the text flows the other way: 0x132 sends class-0x60
+  text to the radio with byte 2 = 0x01, i.e. the radio is the one holding a display logical
+  device and draws on the iMID over DUET.
+  INFERRED (not yet captured): if 0x132 answers the display-audio HU the same way, the HU
+  registers it as a non-display device and will never send it now-playing text, whatever
+  happens to the NAK. Both radios use the same unit address (0x100) and the same
+  enumeration broadcast (MEASURED), so this is not a master/slave mix-up at the link level;
+  the difference is the role the old iMID side declares.
+  Consequence for the bridge: to receive text from this HU, a GA-Net node must answer the
+  enumeration (inside the 1 s window) declaring a display logical device, which needs a
+  bus TRANSMITTER, not the listen-only LM339.
+
 WHAT A FIRST CAPTURE SHOULD SHOW (prediction to check against)
   * Master 0x100, control 0xF, messages up to 31 data bytes (split into 16-byte frames if
     the bus is mode 0), last message byte = the checksum above.
