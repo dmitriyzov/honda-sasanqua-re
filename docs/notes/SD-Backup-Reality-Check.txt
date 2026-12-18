@@ -1,6 +1,6 @@
 INTERNAL SD CARD: what dumping it costs, and the spare-card swap deployment route
 ===============================================================================
-Current state as of 2026-12-09 (research 2026-11-16). No firmware modified.
+Current state as of 2026-12-18 (research 2026-11-16, blog re-read 2026-12-18). No firmware modified.
 Sources: github.com/evy0311/honda-sd-card-tools (README), the author's blog post
 evanhorsley.com/blog/2026/10/26/dumping-the-civic-headunits-internal-flash/ and its comment
 thread (pasted by the owner; JS-rendered, not fetchable). evy0311 = Evan Horsley.
@@ -79,8 +79,69 @@ FAILURE MODES SEEN IN THE WILD (blog)
   updater state machine is disc_* with CD and USB sources, so a USB failure can surface as a
   CD-ROM complaint).
 
+2026-12-18: THE WHOLE BLOG READ (12 posts, 2025-02 .. 2026-11) - what adds to the above
+  Sources: evanhorsley.com/blog/ posts dated 2025-02-13, 2025-12-31, 2026-01-05, 2026-01-27,
+  2026-10-21, 2026-10-22, 2026-10-26, 2026-11-14, plus the honda-sd-card-tools README.
+  All of it is the 2014 Civic Si unit (NR-241UH4CC50-T), not a CR-V; same family as ours.
+
+  Every brick he had was a CROSS-MODEL install (the CR-V CarPlay package forced onto the Civic):
+  * 2026-01: forced through the hidden menu -> "Preparing for program update..." then
+    "00000006"; power cycles and spare cards did not clear it. Fixed (01-27) by reinstalling it
+    in the car and cycling ACC: the unit needs the car's CAN traffic (anti-theft handshake).
+    He also saw "00000006" with NO SD card, so that code = SD missing/unreadable at boot.
+  * 2026-01-27: after patching past the gates, the update started, rebooted, then boot-looped.
+  * 2026-10-21: the update first replaced the UPDATER (LDA, SD 0x24000000) with the CR-V one,
+    then restarted as designed (the ~4% reboot is normal; CR-V owners see it too). The CR-V
+    updater failed on Civic hardware -> boot loop. NAVI (0x12000000), SSI (0x1B000000) and
+    DATA (0x25000000, 0x29C00000) were untouched. Recovery: Teensy capture of the card, put the
+    Civic updater back (recompressed to the CR-V gzip's exact length, 2,456,187 B), and patch it
+    to call SetLoadingInfo(0,0,0,0) + SetLoadingFlg(0) after DiscLoadingReady. Those clear the
+    update-mode state IN NOR: an 8-byte status record at logical NOR 0x1B0000 and a request
+    dword at logical NOR 0x1A0000. Power cycle -> radio back.
+  Lessons that transfer to us:
+  * Update-mode state lives in NOR and survives power cycles. No A/B retry was described.
+    A NAVI-only package (no LDA, no SYS) avoids the step that bricked him, but recovery from a
+    failed NAVI write has never been tested by anyone.
+  * His recovery needed a card capture. No capture = no recovery path. Dump BEFORE any flash.
+  * Teensy capture alignment: his first image was shifted 4 bytes by a serial framing bug and
+    still "flashed and verified". Check the block count (his 4 GB card: 7,741,440 sectors =
+    3,963,617,280 B), the 0x55AA at 0x1FE, and that known landmarks (NAVI header "NK.bin~" at
+    +0x28 of the NAVI image) sit at their expected offsets. Dump twice and compare.
+  * The updater gates he hit (01-27), matching docs/14-update-detection.md: file name exactly
+    SwUpdate.mef; file size u32 LE at 0x14 must equal the real size; "AbilityFile CheckSum
+    Error" (DetectResult [4]); "HardWareName Error" [10] (CR-V package says Sasanqua_iUS, his
+    Civic says Sasanqua_US); "AppVersion OldError" + a separate build-version check; [2] = no
+    file. Not a signature ("not a cryptographic signature over the whole update package") -
+    his 01-05 "signed" guess was retracted. SER_MSG.LOG (Home + Menu + Eject > Detail
+    information & Setting > Output log) names the failing check.
+  * NOR (10-26 dump) holds: boot/recovery code, the internal splash, "SD boot metadata"
+    (component locations, lengths, CHECKSUMS, bank selection), update records (request,
+    manifest, result), model/version parameters, logs, BKUP03 settings records. So the OPEN
+    item below is answered: NOR does hold checksums for the SD images.
+  * Card facts (2025-12-31): the same CMD42 password unlocked a 2016 CR-V Navi card too; a
+    full image written to a DIFFERENT card booted ("does not verify the card ID, only the
+    contents"). He replaced a splash bitmap on the card keeping size/format/encoding the same.
+    The Civic card sits in a slot on the upper board (2025-02-13 teardown). The tool has no
+    block-write command, so spares are written with some other writer (post does not say how).
+  * Hardware (Civic teardown): Renesas R8A77780 (SH-4A), Macronix MX29GL640 8 MiB NOR,
+    Micron D9PTJ RAM, Alps UGKZ2-E06A Wi-Fi/BT; "no obvious JTAG, Serial, or other debug
+    interface". Sub-CPU not identified in the post.
+  * Not in the blog: anything about the iMID, GA-Net or DUET. HLauncher is Pi-only (HDMI in +
+    HondaLink touch over Bluetooth); it changes no radio firmware.
+
+  IMPLICATION FOR ROUTE B (card swap) - design note, INFERRED
+    NOR's metadata keeps a checksum per SD image and a card swap cannot update NOR. Evan's
+    "preserve the main OS image's 32-bit checksum" fits that: make the patch CHECKSUM-NEUTRAL,
+    i.e. compensate the patched bytes in unused padding inside the same image so the image's
+    sum does not change. Then NAVI's own header field (+4, ~sum32 of u32 words) and NOR's copy
+    both stay valid and nothing outside the card changes. Which sum NOR uses is not published
+    (his 10-21 post quotes both a byte sum and a dword sum for the updater); a compensation
+    can hold BOTH a byte sum and a u32 word sum unchanged (needs two spare words). A CRC would
+    not be preservable this way - ask Evan which algorithm the boot loader checks.
+
 OPEN
-  * Where the checksum that covers a patched SD image lives: evy0311 says preserve "the main OS
+  * (ANSWERED 2026-12-18, see above: NOR holds per-image checksums; patch checksum-neutral.)
+    Where the checksum that covers a patched SD image lives: evy0311 says preserve "the main OS
     image's 32-bit checksum" (fixable in the image), but NOR holds "SD boot metadata" with
     lengths and checksums. If NOR's copy is authoritative, a card-only patch would fail. He
     booted a patched spare, so it is solvable; ask him which copy matters.
