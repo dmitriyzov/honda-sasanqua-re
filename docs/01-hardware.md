@@ -19,6 +19,27 @@ indicative, not proven for this unit — but the **arithmetic** is what matters:
 74.8 MiB, so it cannot live in NOR at any plausible NOR size. That places the OS image
 (and `HMIManager.exe`) on the SD, and the 2.3 MiB LDA/updater in NOR.
 
+## Bench power-up: the pins that matter
+
+From the 2015 CR-V service manual ("Audio Unit Connector for Inputs and Outputs"); cavity
+numbers are as seen from the wire side of the harness plug. Running the unit on a desk needs
+only connector A; the rest are for testing specific features.
+
+| Pin | Name | Bench use |
+|---|---|---|
+| `A1` | GND (BLK) | supply ground |
+| `A3` | +B BACK UP (RED) | constant 12 V (keeps memory, incl. the anti-theft unlock) |
+| `A24` | ACC (PUR) | switched 12 V = "key on"; put it on a switch |
+| `G7` | BACK LT | 12 V on a second switch = "in reverse" (camera tests) |
+| `G15` / `G3` | CAMERA V / CAMERA GND | composite video in from any camera |
+| `G16` / `G4` | CAMERA VCC / RC GND | the unit's camera supply (8 V class, see below) |
+| `G19` | CAMERA ADPT | camera presence; the camera pulls it low |
+| `C3` / `C13` | B-CAN_L / B-CAN_H | only if the unit needs car CAN traffic (replay with the CAN rig, terminated) |
+| `F1`–`F4` | USB1 GND / VBUS / D+ / D- | USB port A, for SwUpdate.mef and the SER_MSG.LOG export |
+
+Not yet MEASURED on a bench: the supply current at boot, whether the unit stays up with no
+B-CAN traffic, and whether `CAMERA ADPT` must be pulled low for a non-Honda camera.
+
 ## Audio unit connector G (24P) — camera pins
 
 | Pin | Direction | Meaning |
