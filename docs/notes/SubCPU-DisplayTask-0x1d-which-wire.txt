@@ -189,6 +189,12 @@ WHO GETS TEXT -- AND WHY THE OLD iMID MAY NOT QUALIFY
   Consequence for the bridge: to receive text from this HU, a GA-Net node must answer the
   enumeration (inside the 1 s window) declaring a display logical device, which needs a
   bus TRANSMITTER, not the listen-only LM339.
+  OUTCOME 2026-12-17: MEASURED on the display-audio HU (a boot capture and a mid-play
+  capture): no class-0x60 text. The project did not build a transmitter or patch the
+  sub-CPU: the bridge reads now-playing from the iPhone over Bluetooth instead
+  (honda-imid-duet-re bridge/README.md). Patch site, if ever wanted: ganet_text_sender
+  @0xacf70, states 'Q' (class 0x50) and 'a' (class 0x60) test the logical ID against
+  {01,11,21,31,41,51,61}; instruction bytes not located.
 
 WHAT A FIRST CAPTURE SHOULD SHOW (prediction to check against)
   * Master 0x100, control 0xF, messages up to 31 data bytes (split into 16-byte frames if

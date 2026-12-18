@@ -1,5 +1,13 @@
 DESIGN: CarPlay now-playing on the iMID, by making the HU output it as an iPod source
 ===================================================================================
+STATUS 2026-12-17: PARKED. Not needed for the owner's car: the bridge now reads now-playing
+straight from the iPhone over Bluetooth LE (Apple Media Service), measured working with wired
+CarPlay (honda-imid-duet-re bridge/README.md). Also, on this car even a working patch would
+not reach the old iMID: the sub-CPU sends GA-Net text only to devices that announce a display
+ID (SubCPU-DisplayTask-0x1d-which-wire.txt, "WHO GETS TEXT"). Kept as a record of the
+analysis. "E1/E2" below are two parts of ONE patch (report the source as iPod; feed CarPlay's
+text into the iPod path), both main-CPU, not two patches.
+
 Current state as of 2026-12-09. The single design document for this strand (it replaces
 DESIGN-CarPlay-to-iMID.txt, Radio-Side-Injection-Analysis.txt and Masquerade-Build-Plan.txt,
 whose earlier versions are in git history). No firmware has been flashed; the HU runs stock
