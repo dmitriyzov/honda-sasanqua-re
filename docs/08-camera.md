@@ -2,7 +2,7 @@
 
 Source notes: [notes/Camera-ExitDelay-Note.txt](notes/Camera-ExitDelay-Note.txt),
 [notes/Camera-SubCPU-Trace.txt](notes/Camera-SubCPU-Trace.txt),
-[notes/Diag-Camera-Config-Decomp.txt](notes/Diag-Camera-Config-Decomp.txt)
+`Diag-Camera-Config-Decomp.txt` (raw decompile, kept offline: not published, see LEGAL.md)
 
 ## The exit delay
 

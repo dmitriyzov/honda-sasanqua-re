@@ -4,7 +4,7 @@ Source notes: [notes/SubCPU-RTOS-Dispatch-Map.txt](notes/SubCPU-RTOS-Dispatch-Ma
 [notes/SubCPU-DisplayTask-0x1d-which-wire.txt](notes/SubCPU-DisplayTask-0x1d-which-wire.txt),
 [notes/SubCPU-Phase3.txt](notes/SubCPU-Phase3.txt),
 [notes/Camera-SubCPU-Trace.txt](notes/Camera-SubCPU-Trace.txt),
-[notes/LoadingApp-Syscon-Download-Decomp.txt](notes/LoadingApp-Syscon-Download-Decomp.txt)
+`LoadingApp-Syscon-Download-Decomp.txt` (raw decompile, kept offline: not published, see LEGAL.md)
 
 NEC/Renesas V850, CA850 compiler. Ships as the `SYS_INF` section (flag 2), downloaded over
 serial by `NDataUpdateSyscon`.

@@ -1,11 +1,15 @@
 CR-V firmware analysis artifact map
 ===================================
 
+Raw tool output (decompiles, disassembly, xref and caller lists, memory dumps) named
+here and in the other notes is kept offline with the firmware, not in this repository:
+it is decompiled vendor code (see LEGAL.md). The notes keep the findings drawn from it.
+
 Recovered application image
 ---------------------------
 
 MEF_extracted/ contains the complete 492-file Windows CE application
-filesystem extraction recovered from /private/tmp/crv-navi-extracted. The
+filesystem extraction recovered from a temporary extraction directory. The
 temporary source is not required for continued work. Key binaries include:
 
   MEF_extracted/fs/Windows/Player.exe
@@ -28,7 +32,7 @@ Ghidra 12.1.3 project and databases. A headless reopen of Player.exe succeeded.
 GhidraScripts/ contains the focused scripts used by this investigation.
 analysis/ contains generated traces and future analysis outputs. Keep new
 firmware-derived files, scripts, and reports in these durable directories,
-not in /private/tmp.
+not in temporary directories.
 
 Current analysis checkpoint
 ---------------------------
@@ -75,7 +79,7 @@ sub-CPU GADISP -> GA-Net, not B_CAN.
 Ghidra was invoked directly against the preserved project using
 `support/analyzeHeadless`, `-process Player.exe` or `NEventWatcher.exe`,
 `-noanalysis`, and the durable `GhidraScripts` directory. A host cache warning
-mentions `/var/tmp/<user>-ghidra`, but targeted scripts completed and wrote
+mentions a per-user Ghidra cache under `/var/tmp`, but targeted scripts completed and wrote
 their outputs under `analysis/`.
 
 Final NDeviceLib pass before pause

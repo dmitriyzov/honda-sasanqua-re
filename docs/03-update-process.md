@@ -2,7 +2,7 @@
 
 Source notes: [notes/LoadingApp-VersionGate.txt](notes/LoadingApp-VersionGate.txt),
 [notes/SD-Backup-Reality-Check.txt](notes/SD-Backup-Reality-Check.txt),
-[notes/LoadingApp-Syscon-Download-Decomp.txt](notes/LoadingApp-Syscon-Download-Decomp.txt)
+`LoadingApp-Syscon-Download-Decomp.txt` (raw decompile, kept offline: not published, see LEGAL.md)
 
 Delivery is a **USB stick** carrying `SwUpdate.mef`. `LoadingApp.exe` runs pre-OS from NOR.
 

@@ -1,7 +1,7 @@
 # The `SwUpdate.mef` package format — solved
 
 Source notes: [notes/MEF-Section-Checksum-Notes.txt](notes/MEF-Section-Checksum-Notes.txt),
-[notes/LoadingApp-CheckSum-Decomp.txt](notes/LoadingApp-CheckSum-Decomp.txt)
+`LoadingApp-CheckSum-Decomp.txt` (raw decompile, kept offline: not published, see LEGAL.md)
 
 ## Shape
 
