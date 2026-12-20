@@ -34,6 +34,7 @@ Cause:
 ---------------------------------
 Symptom (owner): one or more brief audio skips per drive, NOT at regular intervals, at the
 moments Waze does a large redraw (e.g. the map rotating through a turn onto a new street).
+Mostly within the first ~5 minutes of a drive; usually none after that until the next drive.
 
 Findings:
   * CarPlay's low-memory handler does nothing (MEASURED). DiPOAppEventHandler::
@@ -56,6 +57,17 @@ Cause (INFERRED): the video burst on a big redraw delays audio packets past the 
 buffer, which skips or re-buffers briefly. The owner's report (irregular, tied to redraws)
 supports this over the alternative, clock drift between phone and HU audio clocks
 (DiPOClient estimates it: "Estimated rate: %.3f"), which would give roughly periodic skips.
+Why only early in the drive (INFERRED, two candidates, not separated yet):
+  a. The HU is still busy after boot: the other programs (navigation engine, media and device
+     scanning, voice engine) are still loading in the first minutes, so a video burst then
+     has less CPU to spare than the same burst later.
+  b. The audio buffer adapts: a receiver that re-buffers once typically holds more audio
+     afterwards, so the first burst causes a skip and later ones do not. Whether this
+     jitter buffer grows after a re-buffer is not yet read from the code (DiPOClient
+     AirPlayJitterBuffer). The clock-sync estimate also settles over the first minutes
+     ("Large clock sync RTT" replacement), which fits the same pattern.
+  The log separates them: under (b) the Re-buffering line shows a larger "ms buffered" value
+  after the first event.
 Would overturn it: the log shows no Skip/Late/Re-buffering lines at the moments of skips,
 or skips also happen with the map hidden (e.g. Now Playing on screen).
 
