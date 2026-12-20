@@ -1,0 +1,74 @@
+CARPLAY VIDEO QUALITY (blotchy gradients) and AUDIO SKIPS on big map redraws
+=========================================================================
+Current state as of 2026-12-20. Static analysis of DTDVideoRenderer.dll, DecoderFilterH264.dll,
+DiPOClient.dll and CarPlay.exe (decompiles kept outside the repo: firmware/analysis/decomp/
+crv-video, crv-dipo, crv-wince). Nothing tested on the car, nothing flashed.
+Grades: MEASURED / INFERRED / OPEN.
+
+1. BLOTCHY BACKGROUNDS
+----------------------
+Symptom (owner): on the CarPlay Now Playing screen the blurred background shows stepped,
+blocky patches on the HU's screen. A phone screenshot of the same screen is smooth, and the
+album art looks fine on the HU.
+
+Why the screenshot differs: a CarPlay screenshot is the phone's own render. The HU never
+draws CarPlay; it receives a compressed H.264 video stream and decodes it.
+
+Video path on the HU (MEASURED, registry filter names + renderer decompile):
+  "Symbio H264 Source" (DipoSourceFilter.dll)
+    -> "Renesas H264 VideoDecoderFilter" (DecoderFilterH264.dll, VPU5HD2 hardware decoder)
+    -> "DTD Video Renderer" (DTDVideoRenderer.dll) -> VIO scaler -> DTD display plane.
+  The renderer accepts YUV input (checks the input FOURCC for a Renesas tiled variant,
+  else linear) and programs the VIO output as 800x480 with an 800-byte line and the chroma
+  plane at +0x5DC00 (= 800*480): 8-bit YUV 4:2:0. No software step reduces colour depth.
+
+Cause:
+  * INFERRED (main): H.264 compression. The phone picks the bitrate; smooth, nearly flat
+    gradients quantise into flat blocks with visible steps, while textured images (art)
+    hide it. The large blurred backgrounds of recent iOS make this the worst case.
+  * OPEN (possible contributor): panel colour depth. Many 2012-14 automotive 800x480 panels
+    are 6 bits per channel, which bands gradients. Nothing found in firmware states it.
+  Not fixable from the HU side.
+
+2. AUDIO SKIP ON LARGE MAP REDRAWS
+---------------------------------
+Symptom (owner): one or more brief audio skips per drive, NOT at regular intervals, at the
+moments Waze does a large redraw (e.g. the map rotating through a turn onto a new street).
+
+Findings:
+  * CarPlay's low-memory handler does nothing (MEASURED). DiPOAppEventHandler::
+    OnMemoryLowStateEvent (FUN_000148f6, crv-wince; Ghidra had not defined it) only logs
+    [IN]/[OUT]. So CarPlay does not stop or flush audio on a low-memory warning.
+  * Audio is AirPlay-style RTP into a jitter buffer inside DiPOClient.dll (Apple's
+    reference receiver code). It logs the events that would explain a skip (MEASURED,
+    strings):
+      "%s: Skip: %d ms (%u total)"
+      "%s: Re-buffering: %d ms buffered (%d), %d ms missing (%d), %u total)"
+      "%s: Late: %d ms (%u total)"   "%s: Gap:  %d ms (%u total)"
+      "### %s: Buffering issues during session: Late=%u Missing=%u Gaps=%u Rebuffers=%u"
+    Audio buffer size comes from the phone or from a rules table
+    ("_MainAltAudioSetup bufferMs from phone/rules %d ms").
+  * Video and audio share one USB link and one SH4 CPU. A large redraw changes nearly every
+    pixel, so the phone sends large frames; if the decoder lacks a keyframe it asks for one
+    ("ScreenStreamProcessData no IDR, force keyframe").
+
+Cause (INFERRED): the video burst on a big redraw delays audio packets past the jitter
+buffer, which skips or re-buffers briefly. The owner's report (irregular, tied to redraws)
+supports this over the alternative, clock drift between phone and HU audio clocks
+(DiPOClient estimates it: "Estimated rate: %.3f"), which would give roughly periodic skips.
+Would overturn it: the log shows no Skip/Late/Re-buffering lines at the moments of skips,
+or skips also happen with the map hidden (e.g. Now Playing on screen).
+
+Check: after a drive with a skip, export SER_MSG.LOG and look for the strings above and their
+timestamps. OPEN: whether DiPOClient's log lines reach SER_MSG.LOG at all (same open
+question as in CarPlay-Buttons-and-Pause.txt). Also OPEN: whether the log is a ring
+buffer, so export soon after the drive.
+
+Exporting SER_MSG.LOG (from SD-Backup-Reality-Check.txt and project notes; menu labels not
+re-verified): with a FAT32 USB stick in the HU's USB port, hold Home + Menu + Eject to open
+the hidden menu, go to "Detail information & Setting", then "Output log" (some write-ups say
+hold Menu on the diag screen to reach it). The HU writes SER_MSG.LOG to the stick.
+
+A/B test without any tools: drive the same turn twice, once with Waze on screen and once
+with Now Playing on screen (Waze still routing on the phone). If the skip only happens
+with the map visible, the video load is the trigger.
