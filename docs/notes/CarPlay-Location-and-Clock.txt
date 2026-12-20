@@ -1,0 +1,79 @@
+CARPLAY LOCATION FEED (why the GPS antenna upsets CarPlay maps) and CLOCK SOURCES
+================================================================================
+Current state as of 2026-12-19. Static analysis only; nothing tested on the car, nothing
+flashed. Grades: MEASURED / INFERRED / OPEN.
+
+THE KNOWN BUG (owner + community, not measured by us)
+  With the HU's GPS antenna plugged in, CarPlay maps (Waze, Apple Maps) show an unstable
+  heading and sometimes lose track. The common fix is to unplug the antenna and set the
+  clock by hand in the hidden menu. On the owner's 2014 CR-V, unplugging the compass unit
+  too was reported to help.
+
+WHAT THE FIRMWARE DOES (static, CarPlay.exe; source file named in its own logs:
+Communication\CarPlay\src\CarPlayApp\DiPOAppLocationInfo.cpp)
+  The HU acts as a CarPlay location accessory. When the phone asks for it, the HU sends
+  NMEA sentences built from its own sensors:
+    $GPGGA  position + fix quality       FUN_00035158 (CreateGPGGAString)
+    $GPRMC  position, speed, course      FUN_00035774 (CreateGPRMCString)
+    $GPGSV  satellites in view           FUN_00035ea8 (CreateGPGSVString)
+    $GPHDT  heading                      FUN_0003622c (CreateGPHDTString)
+  Assembled and sent by FUN_000365f8 (notifyLocationInformation), only while the CarPlay
+  session state global == 4. Addresses are from the crv-wince Ghidra project.
+
+  Three inputs set bits in a send flag; a sentence set goes out when the set is complete:
+    bit 1  setGpsData          FUN_000369f4  the HU's GPS receiver (NSensorEvent)
+    bit 2  setCurrPos          FUN_00036c60  navigation engine position (IPI_NaviCurrPosUpdatedEvent)
+    bit 4  setCarSigInfoEvent  FUN_00036dc8  car signals (NCarSigInfoEvent)
+  Sends at flag 7 on one unit variant, flag 5 (no navigation position) on the other.
+  All three handlers first check a "GPS present" condition and log "not GPS" otherwise.
+
+  Heading ($GPHDT) has two paths, logged as "[DA]" and "[DA+]":
+    [DA]   whole degrees 0..359 copied from the GPS receiver event
+    [DA+]  tenths of a degree from the navigation engine's position
+  Out-of-range values are sent as 0.0 with a "Direction is invalid value" log.
+
+  CarPlay.exe never builds the dead-reckoning sentences ($PASCD speed, $PAGCD gyro,
+  $PAACD accel). Those exist only in NEventWatcher.exe's older iAP/iPod location path.
+
+WHY THE HEADING IS UNSTABLE (INFERRED)
+  If this unit runs the [DA] path (OPEN: which variant it is), the heading the phone
+  receives is the raw GPS course in whole degrees, with no gyro or speed smoothing. GPS
+  course is noisy at low speed and meaningless when stopped. The phone blends this
+  accessory feed into its own location, so a noisy car heading produces a noisy map.
+  Unplugging the antenna removes the feed and the phone falls back to its own sensors.
+  Would overturn it: the unit turns out to be [DA+], or the instability persists with the
+  location feed disabled.
+
+THE COMPASS (OPEN)
+  No link from the compass to CarPlay was found. The compass unit talks to the HU through
+  its own sub-CPU messages (MiconMsg_NotifyCompassUnitInfo, RequestCompassUnitCommand,
+  CheckCompassCircuit...) and feeds only the on-screen compass (UICompassPanelAFTERMKT) and
+  Diag. The CarPlay heading reads the GPS receiver event, not the compass. That is a
+  string- and decompile-level reading, not a full trace. If unplugging the compass really
+  helps, candidates: its presence changes the unit's configuration (e.g. [DA] vs [DA+]),
+  or the effect is electrical/magnetic rather than software.
+  Test: drive with the GPS antenna unplugged, once with the compass plugged in and once
+  without.
+
+PATCH CANDIDATE (not built)
+  Make notifyLocationInformation (FUN_000365f8) return immediately, or force the existing
+  "not GPS" branch in the three setters. Effect: the antenna stays plugged in (so the clock
+  keeps GPS time) and the phone uses only its own location. Same shape as the camera fix
+  (a few SH4 bytes in the NAVI image), so it could ship in the same package.
+  Before building: confirm the [DA]/[DA+] variant from SER_MSG.LOG or a log capture, and
+  check that a location accessory that sends nothing is harmless (phones handle cars with
+  no GPS routinely, INFERRED).
+
+CLOCK SOURCES (static, string-level across CarPlay.exe, NEventWatcher.exe, NDeviceLib.dll,
+HMIManager.exe, MiconMsgLib.dll)
+  * GPS time: GPS receiver UTC events, a stored GPS time-zone offset (LoadGPSOffsetTime),
+    and a Diag "GPS Time Setting" screen.
+  * Manual: System/ClockAdjustment and ClockAdjustmentSetting screens.
+  * The running clock is the sub-CPU's (MiconMsg_SystemTimeInfo / SystemTimeChangeInfo),
+    which also sends it to the cluster on B-CAN 0x16F97D54 (see SubCPU-RTOS-Dispatch-Map.txt).
+  * No phone-time path: no handling of the iAP2 device-time update was found ("DeviceTime"
+    and "TimeUpdate" do not occur). Taking the clock from the iPhone would need new message
+    handling plus a path into the sub-CPU clock, so it is not a byte patch. The location
+    patch above is the cheaper fix: keep GPS for time, stop feeding GPS to the phone.
+  * The old iMID's clock is separate: the bridge in honda-imid-duet-re sets it from the
+    phone's time over DUET.
