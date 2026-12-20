@@ -64,7 +64,42 @@ The jitter buffer, read from the code (MEASURED, DiPOClient.dll, crv-dipo):
   * Target delay source, in order: a rules table handed in by the HU ("bufferMs from
     rules"), else the phone's audioLatencyMs ("bufferMs from phone"), else a config value
     audioBufferMainAltWiredMs / ...WiFiMs, else hard-coded 10 ms (wired) or 50 ms. Which one
-    applies on this unit: OPEN. Those two lines go through the HU's own logger.
+    applies on this unit: the rules table (below). Those two lines go through the HU's own
+    logger.
+
+THE BUFFER SIZE: 50 ms (MEASURED, static)
+  The rules table is CarPlay.exe's audio-latency table at 0x0005CAB8 (file offset 0x4CAB8),
+  16 entries x 32 bytes, passed as DiPOInitParam[0x23]/[0x24] (FUN_0002bd38), copied by
+  DiPOAdapter SetDiPOPlatformInfo (FUN_42881eb4) and DiPOClient _CopyPlatformInfo
+  (FUN_42854be8). The same table is reported to the phone as "audioLatencies". Entry layout:
+  stream type, audioType, sample rate, bits, channels, inputLatencyMicros,
+  outputLatencyMicros, bufferMs. _MainAltAudioSetup takes bufferMs from the entry whose
+  stream type, audioType, rate, bits and channels match.
+
+    #   stream  audioType          rate   bits ch  in_us  out_us  bufferMs
+    0-2 100     telephony          8/16/24k 16 1   52000  35000   50
+    3   100     speechRecognition  24000  16   1   52000  35000   50
+    4   100     media              44100  16   2   0      32000   50   <- music
+    5   100     media              48000  16   2   0      30000   50   <- music
+    6-7 100     spokenAudio        44.1/48k 16 2   0      32/30k  50
+    8-9 100     alert              44.1/48k 16 2   0      32/30k  50
+    10-11 100   measurement        44.1/48k 16 2   0      32/30k  50
+    12-13 100   default            44.1/48k 16 2   0      32/30k  50
+    14-15 101   default            44.1/48k 16 2   0      32/30k  50
+  (stream 100 = main audio, 101 = alternate audio; INFERRED from AirPlay stream numbering.)
+
+  So music plays from a 50 ms buffer: any stall longer than ~50 ms in packet delivery is an
+  audible skip. That is small for a single-core SH4 also decoding 30 fps H.264.
+
+PATCH CANDIDATE (not built): raise bufferMs for the two media rows (entries 4 and 5; dwords
+at file offsets 0x4CB54 and 0x4CB74 in CarPlay.exe) from 50 to 150-200. Data-only, two
+dwords, no code change. Cost: music starts and resumes ~0.1-0.15 s later; nothing else.
+Leave telephony and speechRecognition alone (call and Siri delay). Keep it at or under
+~200 ms: the buffer has only 50 packet slots, and at an INFERRED ~8 ms per packet that is
+~400 ms of room before "No free nodes so reset" flushes everything. Optional second step:
+the same change on spokenAudio/alert/default rows, if navigation prompts also skip.
+OPEN before building: confirm music matches the media rows (the HU log line "bufferMs from
+rules 50 ms" at the start of playback, if it reaches SER_MSG.LOG), and the packet size.
   * Read path FUN_4282c6e8: late packet -> dropped ("Late"); overlapping -> trimmed ("Skip");
     hole -> silence filled ("Gap"); buffer runs dry -> silence, then it waits the same fixed
     delay before resuming ("Re-buffering"). A dry-out is the audible skip.
