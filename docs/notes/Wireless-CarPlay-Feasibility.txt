@@ -68,8 +68,12 @@ SHORT ANSWER
   c. Bring up NDCUFMP1 as a WPA2 access point and give its credentials to the phone.
   d. Point DiPOClient's Bonjour and session at the Wi-Fi interface, and make CarPlay.exe
      treat a Wi-Fi session as a source (AudioSourceCarPlayWiFi 0xf4 already exists).
-  Every step is new code on WinCE/SH4, and each one is a flash. INFERRED: months of work,
-  far beyond the patches done so far.
+  Every step is new code on WinCE/SH4, and each one is a flash. Effort is set by test
+  cycles, not by writing code: this unit has no debug port and no proven safe flash route
+  (no dump yet; MEF updates can fail), so every bug costs a risky flash and a car test.
+  Further unknowns: a compiler for new WinCE/SH4 code (all patches so far are hand
+  assembly), and the wireless setup protocol, which is under Apple's MFi licence and not
+  public. Far beyond the patches done so far.
 
 WOULD OVERTURN THIS
   Finding wireless-CarPlay setup code with no strings (e.g. iAP2 message IDs for Wi-Fi
