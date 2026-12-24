@@ -1,0 +1,76 @@
+WIRELESS CARPLAY ON THIS HEAD UNIT: what the firmware has, what is missing
+=========================================================================
+Current state as of 2026-12-24. Static analysis of the extracted MEF filesystem
+(MEF_extracted/fs/Windows) and its registry hive default.hv. Nothing tested on the car.
+Grades: MEASURED (read from the firmware) / INFERRED / OPEN.
+
+SHORT ANSWER
+  The unit ships a complete Wi-Fi software stack and Honda's audio framework reserves a
+  "CarPlay WiFi" source, but nothing implements wireless CarPlay. No unfinished feature is
+  waiting to be switched on. Getting there would mean writing the missing pieces (below).
+
+1. WI-FI HARDWARE
+  * Driver: ndcufmp.dll = "Neesus Datacom Inc. PC_AP For CSR6031 A10 WiFi Radio", a CSR
+    UniFi NDIS driver (unifi_init, unifi_download, UniFi f/w protocol version) over the
+    SDIO driver ufsdio.dll ("CSR SiRFsoc SDIO Driver. SiRFsoc Unifi"). Chip firmware
+    files: sta.xbv, unitest_firmware.xbv. MEASURED (strings).
+  * The registry loads it as TWO adapters at once: NDCUFMP1 (ApplAdapterName, the access-
+    point side) and NDCUFMP2 (ClientAdapterName), under the Native WiFi filter (nwifi.dll)
+    and the WiFi AutoConfig service (wlansvc.dll). Wi-Fi Direct settings are present
+    (device name / SSID "wdkWifi", WPS model "wdkWifi", serial keys in wifi_serial.txt).
+    MEASURED (default.hv).
+  * Bluetooth: CSR8311 patch files (FW_PATCH_CSR8311A08.psr, DSP_PATCH_CSR8311A08.pat).
+  * Board: Evan's 2016 Civic teardown shows an Alps UGKZ2-E06A Wi-Fi/BT module
+    (SD-Backup-Reality-Check.txt). That this CR-V unit has the same module populated is
+    INFERRED (same firmware, same drivers), NOT checked on this board.
+  * 5 GHz: the driver carries 802.11a and "5 GHz" strings; whether the CSR6031 radio in
+    this module actually does 5 GHz is OPEN. It matters: wireless CarPlay runs over 5 GHz
+    Wi-Fi (INFERRED from public descriptions of the feature, not from Apple's spec).
+
+2. WHAT HONDA USES WI-FI FOR (MEASURED, class names)
+  Communication.exe UIWLANService (HONDA factory): Ap* states (scan for and join an access
+  point, e.g. a phone hotspot), Wfd* states (Wi-Fi Direct connect / accept / auto-connect),
+  SetWiFiPower, Diag (with an antenna-status diagnostic event in NDeviceLib). HMIManager has
+  a "Wireless Setting" screen with Bluetooth and Wi-Fi tabs, plus a "Wi-Fi unsupported"
+  variant (WirelessSettingTabListUnsupportedWifiFillKA, C_VRCommonIS_wifiUnsupported), so
+  the software expects some units without Wi-Fi. MirrorLink.exe logs
+  "OnDetectNetwork Ignore WiFi": MirrorLink is USB-only here.
+
+3. CARPLAY OVER WI-FI: WHAT EXISTS
+  * AV.exe creates an AudioSourceCarPlayWiFi object (source id 0xf4, slot 0x26 in the
+    source factory FUN_0001a738), next to AudioSourceCarPlayUSB (0xf3). Its vtable
+    (0xc8728) points to the SAME methods as the USB source: a placeholder in Honda's generic
+    source framework, not separate wireless logic. The sub-CPU kind table also lists 0xf4
+    (reference/AV-AudioSource-ID-Table.txt, SubCPU-AVSource-to-Kind-Table.txt). MEASURED.
+  * DiPOClient.dll is Apple's generic AirPlay receiver: it has Bonjour (_airplay._tcp), an
+    "interfaceName" setting and an audioBufferMainAltWiFiMs setting. That is shared Apple
+    code that serves both transports, not evidence that Honda enabled Wi-Fi. MEASURED
+    (strings).
+
+4. WHAT IS MISSING
+  * CarPlay.exe only ever selects RN_DIRECT_SOURCE_CARPLAY_USB and has only USB port cases
+    (IPI_CARPLAY_USBPORT_1/2/OTHER). No Wi-Fi source, port or transport. MEASURED.
+  * No iAP2-over-Bluetooth wireless setup: none of the binaries has strings for wireless
+    CarPlay setup or Wi-Fi credential exchange. The Bluetooth iPod link is iAP1 over SPP
+    ("Finalize iAP1(BT)", VS_SPP1). MEASURED (strings only; a feature with no strings
+    is not completely ruled out, so INFERRED-strong).
+  * Wireless CarPlay as publicly described: the car advertises over Bluetooth, the phone
+    gets the car's Wi-Fi credentials over iAP2-on-Bluetooth, joins the car's access point,
+    finds the car by Bonjour on that network, then runs the same AirPlay session as wired.
+    This unit has the access point, Bonjour and the AirPlay session, but not the
+    Bluetooth iAP2 step or any glue that ties them to CarPlay.exe.
+
+5. WHAT A NATIVE PORT WOULD TAKE (not started; for scale)
+  a. Confirm the hardware: the Wi-Fi tab in the Wireless Setting screen (shows networks vs
+     "unsupported"), and a 5 GHz test (see if the HU's access point or a scan shows 5 GHz).
+  b. An iAP2 link over Bluetooth RFCOMM in the existing BT stack (xBtProt.dll/btapi4.dll),
+     with MFi authentication (the wired path already uses the auth chip).
+  c. Bring up NDCUFMP1 as a WPA2 access point and give its credentials to the phone.
+  d. Point DiPOClient's Bonjour and session at the Wi-Fi interface, and make CarPlay.exe
+     treat a Wi-Fi session as a source (AudioSourceCarPlayWiFi 0xf4 already exists).
+  Every step is new code on WinCE/SH4, and each one is a flash. INFERRED: months of work,
+  far beyond the patches done so far.
+
+WOULD OVERTURN THIS
+  Finding wireless-CarPlay setup code with no strings (e.g. iAP2 message IDs for Wi-Fi
+  configuration in Communication.exe) would make it a partly built feature, not a missing one.
