@@ -40,7 +40,7 @@ Nothing cancels a running timer when the state is left. `UIDisplay_StateTimer::o
 **Consequence:** R → D → R inside the hold leaves a pending exit that fires anyway and drops
 the camera *while still in reverse*. Invisible at 300 ms; routine at 5 s.
 
-**Fix (verified statically; not built or flashed):** a single 4-byte change. Repoint
+**Fix (verified statically; built into the test package `SwUpdate-cam5120-stalefix-v0150.mef`, not flashed):** a single 4-byte change. Repoint
 vtable slot 2 — the `.rdata` dword at `0x7397ac` (`HMIManager.exe` file offset `0x7297ac`,
 `SwUpdate.mef` offset `0x37FB9AC`) — from `0x11014` to `0x1772ec`, an existing helper that
 stops the state's timer at `+0x0c`. Two sibling states (`SwitchStatePowerControl` and

@@ -1,6 +1,8 @@
 LoadingApp.exe — IS THERE A VERSION GATE?  ANSWER: NO
 =====================================================
 2026-11-16, session 4. User's own device. NO FIRMWARE MODIFIED.
+SCOPE: this is the UPDATER only. The prompt before it, in Diag.exe, DOES refuse a same-or-older
+version (AppVersion SameError), so every package needs a higher VER; see docs/14-update-detection.md.
 Question asked: if the USB package is the SAME version as what is installed
 (VER=014E / VER_STR=1.E201.58), will the updater run, or refuse/skip?
 
@@ -124,7 +126,8 @@ Before a real flash, still do: (1) build the NAVI-only header - drop the SYS/LDA
 NAME_INF entries (ASCII block + 0x20-byte binary table), keep their payload bytes as dead
 space so offsets/file-size are unchanged, recompute the header + NAVI checksums
 (mef_repack.py needs a drop-entry mode); (2) on the first attempt read SER_MSG.LOG to
-confirm the updater accepts it with no error. The SD-card swap remains the recovery backstop.
+confirm the updater accepts it with no error. An SD dump taken before the flash is the recovery
+backstop (2026-12-24: dump first; docs/11-safety-and-recovery.md).
 
 
 =====================================================================

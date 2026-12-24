@@ -2,6 +2,14 @@
 
 Read before flashing anything.
 
+**Rule: dump the internal SD card before any flash.** Evan Horsley (who has bricked and
+recovered a unit of this family) warns that MEF updates "can be somewhat flaky", and that a
+failed update can leave the unit stuck "updating", which is "impossible really" to get out of
+without an SD dump (relayed by the owner, 2026-12-18). His bricks were cross-model installs
+that replaced the updater, which our packages do not do (same model, `LDA_INF` and `SYS_INF`
+dropped). So his failure mode does not apply directly, but recovery from a failed write on this
+unit is untested. Background: [notes/SD-Backup-Reality-Check.txt](notes/SD-Backup-Reality-Check.txt).
+
 ## What can actually go wrong
 
 The patch is rarely the risk. The **write** is.
@@ -41,9 +49,12 @@ and make every integrity value right: NAVI's internal image checksum (`~` sum of
 words at NAVI+4) is the one a boot loader would check. `mef_repack.py` sets it and
 `mef_audit.py` verifies it.
 
-## What is NOT a rollback
+## The SD dump: required, but not a rollback by itself
 
-**A dump of the internal SD card.** The published tooling
+**A dump of the internal SD card** is the last-resort recovery. Evan recovered his bricked unit
+from an SD capture plus a patched updater that cleared the update-mode records in NOR, and he
+reports that a full image written to a different card boots (the unit checks the card's
+contents, not its ID). It is not a one-step rollback, because the published tooling
 ([honda-sd-card-tools](https://github.com/evy0311/honda-sd-card-tools)) has dump, CID,
 block-count, CRC32, unlock, set-password and clear-password commands — and **no
 write-image-back command**. Restore is not documented. Worse:
@@ -53,7 +64,7 @@ write-image-back command**. Restore is not documented. Worse:
 - `CMD42` password operations "can permanently lock SD cards if misused". The backup can
   brick the thing you were backing up.
 
-If you do dump, use **unlock and raw-read only**. Never the set/clear password commands.
+When you dump, use **unlock and raw-read only**. Never the set/clear password commands.
 
 *(There is a genuine swap-a-spare-card deployment route — patch an image, write it to a
 separate card, keep the factory card as the rollback. It gives the best rollback of all,
@@ -61,10 +72,13 @@ but requires pulling and opening the head unit. It is a different trade, not a b
 
 ## Before you flash
 
-1. Verify your stock package against `baselines/SHA256.txt`
-2. Put the **stock** package on a separate USB stick, labelled
-3. Confirm stable power for the whole write — ~197 MiB for a SYS+LDA-dropped package
-4. Know what you will look for afterwards, and write it down before you start
+1. **Dump the internal SD card** (unlock + raw-read only) and verify the image
+2. If possible, find the debug serial port first and watch the update on it
+   ([notes/Debug-Output-KITL-and-Serial.txt](notes/Debug-Output-KITL-and-Serial.txt))
+3. Verify your stock package against `baselines/SHA256.txt`
+4. Put the **rollback** package on a separate USB stick, labelled
+5. Confirm stable power for the whole write — ~197 MiB for a SYS+LDA-dropped package
+6. Know what you will look for afterwards, and write it down before you start
 
 ## Failure modes seen in the wild
 

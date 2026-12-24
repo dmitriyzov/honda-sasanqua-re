@@ -20,7 +20,7 @@ Writes are verified after the fact: `WriteNorFlash`→`WriteNorFlashCheck`,
 `NDataUpdateLoadingApp` has a `Failsafe()` path and an A/B `active_loadinginfo` scheme —
 the riskiest step, the updater replacing itself, is the one with built-in redundancy.
 
-## There is no version gate — verified
+## The updater has no version gate — verified
 
 This is the **updater** only. The prompt that comes before it (`Diag.exe`, running OS)
 does refuse a same-version or older package — see

@@ -16,9 +16,10 @@ firmware. Grades: MEASURED (seen in firmware) / INFERRED / OPEN.
 GOAL
   While CarPlay plays, the HU emits exactly what it emits for a real iPod: the iPod source
   id and RN_ExtDisp_iPod now-playing text to the sub-CPU, which then renders its iPod display
-  context and sends now-playing on GA-Net. An ESP32 bridge relays GA-Net -> DUET to the owner's
-  2012-14 DUET iMID (honda-imid-duet-re). Main-CPU-only, so it deploys by SD swap / USB flash
-  of WinCE binaries with no sub-CPU write (no brick vector).
+  context and sends now-playing on GA-Net. (Original plan: an ESP32 bridge relays GA-Net ->
+  DUET to the owner's 2012-14 DUET iMID; superseded by the Bluetooth bridge, see STATUS.)
+  Main-CPU-only, so it deploys by USB flash of WinCE binaries with no sub-CPU write (no brick
+  vector), after an SD dump (docs/11-safety-and-recovery.md).
   Three effects: E1 report source = iPod, E2 feed CarPlay's Title/Artist/Album as iPod text,
   E3 artwork (Phase 2; no stock path exists - see E3 below). Owner's phasing: Phase 1 =
   E1 + E2, Phase 2 = E3.
@@ -145,7 +146,8 @@ CODE CAVES - checked against the MEF 2026-12-10; two of the four do NOT exist
 DEPLOYMENT (docs/03-update-process.md, LoadingApp-VersionGate.txt)
   Patch the NAVI/WinCE binaries -> tools/mef/mef_repack.py --drop SYS_INF,LDA_INF (no
   sub-CPU write) -> bump VER/VER_STR (same length) -> USB flash, read SER_MSG.LOG on the
-  first attempt. SD-card swap is the recovery path. The update route is UNPROVEN on hardware.
+  first attempt. An SD dump taken before the flash is the recovery path. The update route is
+  UNPROVEN on hardware.
   The NAVI internal image checksum (NAVI+4, ~sum of u32 words) must be recomputed too;
   current mef_repack.py does it (patches/camera-exit-delay/BUILD-NOTES.txt, 2026-12-10).
 

@@ -3,12 +3,22 @@
 
 626db10246e4899b865fe9cf1151e70e1fc27c24de185a8395b2b25fbd78adc4  SwUpdate.mef
 bcc167f6fdf4af9eaa9b0883577e5a9166fc8bcae6695c0394cb01d7f02a996c  NK.bin
+# SwUpdate-cam2048.mef: DO NOT FLASH: stale NAVI checksum
 b7730b1ed65affc6dfd9082d37ac776ca26975f1d46769575753398c271f7085  SwUpdate-cam2048.mef
 55ab405d4191a2b7a1663fbb2865f6fc3fc4af4aeb438b3522edc2d97ee83d0f  analysis/MEF_sections/SYS_INF_subcpu.bin
 511f043097a0ebf530bfc08102647ae97f49b6013a6e947b77536b273f0de0a1  analysis/MEF_sections/LDA_INF_loadingapp.bin
 bfb8a3063820bb7672186300a0fa005205e025f4edf65ff1abfe08e52485f8ff  MEF_extracted/fs/Windows/HMIManager.exe
 8d5d5d1ecf194e0e6e8c90e35fb8d1ff7a6e2d62201dcd28ff7ddd721c29db30  NK_extracted/fs/Windows/LoadingApp.exe
 
-# 2026-11-18 - deployable packages (version-bumped; see docs/14-update-detection.md)
+# 2026-11-18 - version-bumped packages, SUPERSEDED 2026-12-10 (see patches/camera-exit-delay/BUILD-NOTES.txt)
+# (in the owner's firmware folder these files carry a .DO-NOT-FLASH or .OBSOLETE suffix)
+# SwUpdate-cam2048-v014F.mef: DO NOT FLASH: stale NAVI checksum
 538e12dbaa4b2c91ce7ce634103fa7e4c351ab98f925f114ff972b9e876ef672  SwUpdate-cam2048-v014F.mef
+# SwUpdate-cam5120-v014F.mef: DO NOT FLASH: stale NAVI checksum
+5d60032a7ecb8c188aa32149268eca4ab28bed82a5a81d99e681e7e4c1397063  SwUpdate-cam5120-v014F.mef
+# SwUpdate-STOCK-rollback-v0150.mef: OBSOLETE: same version as the current test package
 cebed18c08aa72f5c8fe2d9515b552e784cd20ae53f213a6b2d389c110df26be  SwUpdate-STOCK-rollback-v0150.mef
+
+# 2026-12-10 - CURRENT test pair, both pass tools/mef/mef_audit.py (not flashed; dump the SD first)
+b1eb8fd6db825e554d0bfecca10cad18d08215813e10889d821bc90b3c40e82b  SwUpdate-cam5120-stalefix-v0150.mef
+db2821703fd891c45222ad6e4e87e72b470650c28a18739f8c1f3de48074e1df  SwUpdate-STOCK-rollback-v0151.mef

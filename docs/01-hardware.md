@@ -8,7 +8,9 @@ This document covers the 2015–16 CarPlay **head unit**. The stock 39100-T0A ra
 
 | Part | Detail |
 |---|---|
-| Main CPU | Renesas R-Car, **SH4 little-endian**, Windows CE |
+| Main CPU | Renesas **SH-4A** (R8A77780 per Evan Horsley's Civic teardown; not checked on this board), little-endian, Windows CE |
+| Wi-Fi / Bluetooth | CSR6031 UniFi Wi-Fi (SDIO) + CSR8311 Bluetooth, from the drivers; module fitted on this board not checked — [notes/Wireless-CarPlay-Feasibility.txt](notes/Wireless-CarPlay-Feasibility.txt) |
+| Debug serial | the kernel prints its debug log to SCIF `0xFFE42000` on every boot; where its pin is on the board is OPEN — [notes/Debug-Output-KITL-and-Serial.txt](notes/Debug-Output-KITL-and-Serial.txt) |
 | Sub-CPU ("Syscon") | **NEC/Renesas V850**, CA850 compiler (`callt`-based prologues) |
 | NOR flash | ~8 MiB — `LoadingApp.exe` + SD boot metadata |
 | Internal SD | CMD42 password-locked — the WinCE OS image and data |
@@ -70,7 +72,7 @@ is not a hard requirement for the camera path.
   (connector present, decoder not fitted), not a firmware-disabled feature. Either way the user
   keeps the 2012–14 iMID, whose video input works and hosts the front camera.
 - The head unit has **zero DUET support** (Verified: no DUET strings in any WinCE binary or
-  the V850 image). It emits **B_CAN** for the cluster. The 2012–14 iMID the user keeps takes
+  the V850 image). It sends the clock to the cluster on **B_CAN** and track text on **GA-Net**. The 2012–14 iMID the user keeps takes
   now-playing over DUET, so a bridge sits between — that side is the sibling repo's subject.
 
 **The iMID itself, the stock 39100-T0A radio, and the DUET/GA-Net buses** are documented in

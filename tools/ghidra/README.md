@@ -10,7 +10,12 @@ repo under `~/Documents/CR-V Radio/firmware/`. What lives here is everything nee
 - Projects in `~/Documents/CR-V Radio/firmware/GhidraProjects/`:
   `crv-bcan` (V850 `SYS_INF_subcpu.bin`, raw, `V850:LE:32:default`, VA = file offset + `0x14d00`),
   `crv-wince` (SH4 PEs: AV, Player, CarPlay, NEventWatcher, Communication, LoadingApp,
-  MiconMsgLib, CANMsgLib, RNCommLib), `crv-hmi` (SH4 `HMIManager.exe`).
+  MiconMsgLib, CANMsgLib, RNCommLib), `crv-hmi` (SH4 `HMIManager.exe`), `crv-dipo`
+  (`DiPOClient.dll`, `DiPOAdapter.dll`: CarPlay audio/session), `crv-video`
+  (`DecoderFilterH264.dll`, `DTDVideoRenderer.dll`, `DTD.dll`), `crv-kitl` (`nk.exe`, `kitl.dll`:
+  kernel/OAL debug output). The SH4 projects are plain imports with auto-analysis; functions
+  Ghidra missed were added with `ForceFunc`.
+- Decompile dumps: `~/Documents/CR-V Radio/firmware/analysis/decomp/<project>/`.
 
 ## Fastest path: grep the decompile dump, don't run Ghidra
 
@@ -93,6 +98,13 @@ table targets) a function first.
 | `DecompAt(List)`, `DisasmRange`, `DisasmBytes`, `AsmSH4` | | Decompile / disassemble / assemble+verify SH4 patch bytes. |
 | `ScanStoreDisp`, `GlobalWriters` | | gp-relative xrefs by displacement — **obsolete on crv-bcan** since `SetGpTp`. |
 | `CalltSolve`, `FindCalltBase`, `FindCTBP` | | Historical: proved callt is prologue/epilogue glue. |
+| `StringRefsDecomp` / `AddrRefsDecomp` | `out str…` / `out addr…` | Decompile every function that references a matching string / address. |
+| `CallChainUp` | `out depth addr` | Callers upward, breadth-first, to a given depth. |
+| `GrepInsns` | `out regex N` | Every instruction matching a regex, with N instructions of context. |
+| `MakeFuncBefore`, `ScanBackDecomp` | | Create a function where Ghidra has none (after the previous function / back to the SH4 prologue). |
+| `SetAnalysisOpts` | | Set analysis options before a headless import. |
+| `ListExternalSymbols`, `MapExternalReferences`, `TraceExternalCallers`, `TraceExternalRefs`, `SearchFunctionNames` | | Imports/exports and name search. |
+| `CreateDecomp`, `DumpPtrs`, `FindValue`, `TraceAddressRefs`, `TraceDispatchTable`, `TraceGlobals`, `TraceRTTIMetadata`, `TraceSelectedStrings`, `TraceSwitch` | | Early one-off helpers, several with addresses hard-coded for the question they answered. Kept for reproducibility; read before reusing. |
 
 ## Key findings
 

@@ -5,6 +5,12 @@ Sources: github.com/evy0311/honda-sd-card-tools (README), the author's blog post
 evanhorsley.com/blog/2026/10/26/dumping-the-civic-headunits-internal-flash/ and its comment
 thread (pasted by the owner; JS-rendered, not fetchable). evy0311 = Evan Horsley.
 
+OWNER'S PLAN (2026-12-24): dump the card first, then deploy by USB MEF (Route A below), with
+the dump as the last-resort recovery. Evan's direct warning (relayed by the owner 2026-12-18):
+MEF updates "can be somewhat flaky", and a failed update can leave the unit stuck "updating",
+"impossible really" to get out of without an SD dump. Hence no flash before a dump
+(docs/11-safety-and-recovery.md).
+
 RECOMMENDATION
   Deploy by patching a COPY of the internal SD image onto a SPARE card and swapping it in
   (head unit off). The FACTORY CARD IS THE ROLLBACK: swap it back for a bit-for-bit stock

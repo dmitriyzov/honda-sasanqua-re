@@ -1,0 +1,10 @@
+import ghidra.app.script.GhidraScript;
+import ghidra.app.decompiler.*;
+import ghidra.program.model.listing.*;
+import ghidra.program.model.symbol.*;
+import ghidra.program.model.address.*;
+import java.io.*;import java.util.*;import java.util.regex.*;
+public class TraceSelectedStrings extends GhidraScript {
+ public void run() throws Exception {String[] args=getScriptArgs();PrintWriter o=new PrintWriter(new BufferedWriter(new FileWriter(args[0])));Pattern p=Pattern.compile(args[1],Pattern.CASE_INSENSITIVE);Map<String,Function> fs=new TreeMap<>();DataIterator it=currentProgram.getListing().getDefinedData(true);while(it.hasNext()){Data d=it.next();Object v=d.getValue();if(!(v instanceof String))continue;String s=(String)v;if(!p.matcher(s).find())continue;o.println("\nSTRING "+d.getAddress()+" "+s);ReferenceIterator ri=currentProgram.getReferenceManager().getReferencesTo(d.getAddress());List<Address> stage=new ArrayList<>();while(ri.hasNext()){Reference r=ri.next();stage.add(r.getFromAddress());Function f=currentProgram.getFunctionManager().getFunctionContaining(r.getFromAddress());o.println(" XREF "+r.getFromAddress()+" "+r.getReferenceType()+" fn="+(f==null?"none":f.getEntryPoint()+" "+f.getName()));if(f!=null)fs.put(f.getEntryPoint().toString(),f);}for(Address b:stage){ReferenceIterator r2=currentProgram.getReferenceManager().getReferencesTo(b);while(r2.hasNext()){Reference r=r2.next();Function f=currentProgram.getFunctionManager().getFunctionContaining(r.getFromAddress());o.println(" REF2 "+b+" <- "+r.getFromAddress()+" "+r.getReferenceType()+" fn="+(f==null?"none":f.getEntryPoint()+" "+f.getName()));if(f!=null)fs.put(f.getEntryPoint().toString(),f);}}}
+  o.println("\nFUNCTIONS "+fs.size());DecompInterface dc=new DecompInterface();dc.openProgram(currentProgram);for(Function f:fs.values()){o.println("\n=== "+f.getEntryPoint()+" "+f.getName()+" ===");DecompileResults x=dc.decompileFunction(f,45,monitor);if(x!=null&&x.decompileCompleted()&&x.getDecompiledFunction()!=null)o.println(x.getDecompiledFunction().getC());}dc.dispose();o.close();}
+}

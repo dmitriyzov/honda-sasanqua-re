@@ -6,9 +6,11 @@ Organised by what you are trying to do.
 
 1. [02-mef-format.md](02-mef-format.md) — what an update package is made of
 2. [03-update-process.md](03-update-process.md) — how it gets applied, what gates it
-   (nothing version-related), and how to build a package that writes **only** what you
-   need it to
-3. [11-safety-and-recovery.md](11-safety-and-recovery.md) — read before flashing anything
+   (the `Diag.exe` prompt refuses a same-or-older version, see
+   [14-update-detection.md](14-update-detection.md); the installer itself has no version
+   check), and how to build a package that writes **only** what you need it to
+3. [11-safety-and-recovery.md](11-safety-and-recovery.md) — read before flashing anything.
+   **Dump the internal SD card before any flash**
 4. [../patches/camera-exit-delay/](../patches/camera-exit-delay/) — a complete worked
    example, end to end
 
@@ -49,6 +51,24 @@ tool. What stays *here* is the head-unit side: how now-playing leaves this HU (o
 [07-resona-extdisp.md](07-resona-extdisp.md)) and the CarPlay→"iPod" masquerade
 ([notes/DESIGN-Output-CarPlay-As-iPod.txt](notes/DESIGN-Output-CarPlay-As-iPod.txt)).
 
+## "I'm working on CarPlay itself"
+
+- [notes/CarPlay-Buttons-and-Pause.txt](notes/CarPlay-Buttons-and-Pause.txt) — what the HU
+  can send the phone, why Power-on doesn't resume, a pause key
+- [notes/CarPlay-Location-and-Clock.txt](notes/CarPlay-Location-and-Clock.txt) — why the GPS
+  antenna upsets CarPlay maps, and the clock sources
+- [notes/CarPlay-Video-and-Audio-Glitches.txt](notes/CarPlay-Video-and-Audio-Glitches.txt) —
+  blotchy backgrounds, and audio skips on big map redraws (50 ms buffer, patch candidate)
+- [notes/Wireless-CarPlay-Feasibility.txt](notes/Wireless-CarPlay-Feasibility.txt) — the
+  Wi-Fi stack is there, wireless CarPlay is not
+
+## "I want debug output from the unit"
+
+[notes/Debug-Output-KITL-and-Serial.txt](notes/Debug-Output-KITL-and-Serial.txt) — KITL is
+switched on in software but its USB chip is probably on a developer board; the kernel always
+logs to a serial port whose pin is not yet found. Look for it on the bench before the first
+flash.
+
 ## "I want a setting in the menu instead of a reflash"
 
 [13-ui-settings.md](13-ui-settings.md) — what the UI is made of, where settings are stored,
@@ -62,10 +82,14 @@ See the open items at the end of each document. The honest summary:
 - The sub-CPU code keeps camera power on after reverse ends (off only at power-down or
   after a 5-minute timer), but which port pin is `CAMERA_VCC` is inferred, not metered; a
   meter on `CAMERA_VCC` while shifting out of R confirms it. See [08-camera.md](08-camera.md).
-- No GA-Net traffic has been captured yet. The firmware side is read: frames leave through
-  the V850's on-chip IEBus controller, and the message layout, checksum and text frames are
-  in [notes/SubCPU-DisplayTask-0x1d-which-wire.txt](notes/SubCPU-DisplayTask-0x1d-which-wire.txt).
-  Still open: which iPod field ID (`0xB8`–`0xBF`) is title/artist/album, the text encoding, the iMID's address.
+- GA-Net is captured and decoded (2026-12-17, honda-imid-duet-re `reference/ga-net.md`):
+  UTF-16BE text, `B8` title / `B9` album / `BA` artist, sent by the iMID side `0x132` to the
+  stock radio `0x100`. This display-audio HU sent no text to the old iMID, because it does
+  not announce a display ID. Still open: what a display device must say to get text; see
+  [notes/SubCPU-DisplayTask-0x1d-which-wire.txt](notes/SubCPU-DisplayTask-0x1d-which-wire.txt).
+- Whether this unit's update path recovers from a failed flash. Evan Horsley reports MEF
+  updates can leave a unit stuck "updating", with an SD dump the only way out; see
+  [11-safety-and-recovery.md](11-safety-and-recovery.md).
 - Whether `disc_write_image` skips a section whose content already matches was not
   exhaustively decompiled. Assume every listed section is rewritten.
 - `loading_kflg` / `loading_kflg_update` are not fully traced.

@@ -39,8 +39,10 @@ public class DumpDecomp extends GhidraScript {
                 Function cf = fm.getFunctionContaining(r.getFromAddress());
                 callers.add(cf == null ? "?@" + r.getFromAddress() : cf.getName());
             }
+            List<String> cl = new ArrayList<>(callers);
+            String shown = String.join(" ", cl.subList(0, Math.min(12, cl.size()))) + (cl.size() > 12 ? " ...(+" + (cl.size() - 12) + ")" : "");
             String hdr = String.format("// ==== %s @%s  size=%d  callers(%d): %s", f.getName(), f.getEntryPoint(),
-                    f.getBody().getNumAddresses(), callers.size(), String.join(" ", callers));
+                    f.getBody().getNumAddresses(), callers.size(), shown);
             boolean good = false;
             String body = "";
             if (!f.isExternal()) {
