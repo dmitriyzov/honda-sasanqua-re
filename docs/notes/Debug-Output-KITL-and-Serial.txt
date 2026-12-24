@@ -1,0 +1,77 @@
+DEBUG OUTPUT ON THE HEAD UNIT: KITL, the debug serial port, and what is usable
+==============================================================================
+Current state as of 2026-12-24. Static analysis of nk.exe (OAL/kernel), kitl.dll,
+ssbmode.exe and default.hv from the MEF image (Ghidra project crv-kitl; decompiles in
+firmware/analysis/decomp/crv-kitl, outside the repo). Nothing tested on hardware.
+Grades: MEASURED (read from the firmware) / INFERRED / OPEN.
+Purpose: a bench development loop (flash, read the debug output, change, flash again).
+
+SHORT ANSWER
+  * KITL (Microsoft's WinCE debug link) is already switched on in software, but its USB
+    chip most likely sits on a separate developer "debug board" that production units do
+    not have. Probably not usable as-is.
+  * The kernel prints its debug log to a serial port (SCIF) on every boot, with no switch
+    to turn it on. Whether that port's pin can be reached on the board is OPEN. This is the
+    best hardware lead.
+  * Fallback that needs no hardware: a small helper program added by a patched flash.
+
+1. KITL (MEASURED unless marked)
+  * kitl.dll identifies itself as "Melco RNDIS KITL for EPSON S1R72V17". Its transports are
+    USB_RNDIS and Ethernet, and it also has a serial transport.
+  * OEMKitlStartup (kitl.dll FUN_8be5ffa0) does not read boot arguments. It hard-codes the
+    KITL settings and passes them to OALKitlInit (FUN_8be64390):
+      flags        0x33
+      device       interface 0, bus 0, logical location 0x18000000
+      IP address   192.168.1.3 (0x0301a8c0), mask 255.255.255.0
+    OALKitlInit prints "KITL Disabled" only when flags bit 0 is clear, and here it is set.
+    Decoding 0x33 as ENABLED | PASSIVE | POLL | EXTNAME uses the standard OAL_KITL_FLAGS
+    values from Microsoft's headers, quoted from memory: INFERRED. Passive = the unit boots
+    without waiting for a PC.
+  * Registry: under key "ssbmode", ConnectKITL = 1 (DWORD). ssbmode.exe is the snapshot-
+    boot launcher and logs "HOSTCONNECT dwConnectKITL:%u bPassiveKitl:%u".
+  * The KITL client pieces are in the image: shell.exe (target shell, takes 'kitlintr' /
+    'kitltimer'), relfsd.dll (loads files from the PC's release folder over KITL), and
+    romfsd/osaxst0 (re-register with KITL). kernel.dll references kitl.dll.
+  * WHY IT IS PROBABLY UNUSABLE (INFERRED-strong): the KITL device is at physical
+    0x18000000 (area 6). The OAL's "debug board" check (nk.exe FUN_8be4c960, used by
+    StartWDT/StopWDT: "found debug board, WDT skip") does a write/read-back test at
+    0xB8000200/0xB8000202/0xB8000300, the uncached view of that same area. So the Epson
+    USB chip KITL uses is most likely on the developer debug board. On a production unit
+    the probe should fail ("No supported KITL device"), and the watchdog runs.
+    Would overturn it: an S1R72V17 chip on this unit's main board.
+  * A PC-side KITL host is Microsoft Platform Builder (Windows; Visual Studio 2008-era).
+    Not checked further.
+
+2. THE DEBUG SERIAL PORT (MEASURED)
+  * OEMInitDebugSerial (nk.exe FUN_8be49118) sets both output gates (0x89f02a88,
+    0x89f02a8c) to 1 unconditionally and prints "OEMInitDebugSerial". The byte writer
+    (FUN_8be48ee8) waits for TDFE and writes SCFTDR of the SCIF at 0xFFE42000 (SCFSR
+    +0x10, SCFTDR +0x0C).
+  * Init (FUN_8be48e68): SCSMR = 0 (8 data bits, no parity, 1 stop, async), SCSCR =
+    0x32 (TE | RE | CKE1), divider register +0x30 = 0x48. Baud is OPEN: the clock source is
+    not established. Measure it with the logic analyzer (autobaud).
+  * The OAL also keeps a 512 KB RAM ring buffer of the log (0xA81C2810-0xA82427F0) that DMA
+    drains to the same SCIF, plus optional copies (0x89f02a94 / 0x89f02a98 paths).
+  * Other UARTs: the sub-CPU link (SUBCPU_SCIF.dll) uses the SCIFs at 0xFFE48000/
+    0xFFE49000, not this one. SERIAL_SCI.dll references 0xFFE42000 but has no registry
+    entry, so it is probably not loaded and the port stays the debug port (INFERRED).
+  * OPEN: where SCIF 0xFFE42000's TX pin goes on the board. Evan's Civic teardown saw "no
+    obvious JTAG, Serial, or other debug interface". The debug board connector (area 6)
+    probably also carries this UART. To find it: with the unit powered on the bench, probe
+    unpopulated header or test pads near the SH4 with the logic analyzer during boot and
+    look for ASCII text ("OEMInitDebugSerial" is printed first). It is 3.3 V logic (INFERRED,
+    from the SH-4A's I/O voltage), so use a 3.3 V USB-serial adapter.
+  * What it shows: kernel and driver debug messages (RETAILMSG-level). Whether an
+    application's OutputDebugStringW (Apple's CarPlay jitter-buffer lines) reaches it is
+    OPEN. In WinCE that normally goes to the same debug output.
+
+3. THE NO-HARDWARE ROUTE (INFERRED)
+  A patched flash adds a small program, started at boot, that serves logs and runs test
+  binaries from USB or the network. Then most iterations need no flash. Its design is not
+  started.
+
+ORDER
+  Finding the debug UART needs no flash, only bench power and the case open. It can happen
+  BEFORE the SD dump and the first flash, and then it would show the boot and update logs
+  of that first flash. Bench power-up and UART probe first, then the SD dump and first
+  flash. Build the helper program only if no UART is found.
