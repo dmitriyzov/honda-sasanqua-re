@@ -84,7 +84,7 @@ Sub-CPU (MEASURED):
 Head unit (MEASURED):
   * sCamera::ConnectionInfo (vtable 0x72424c, 0x1c bytes, every field defaults to 2). Its
     property getter FUN_00127054 names the fields: +4 "rear", +8 "rearWide", +0x0c "unit",
-    +0x10 "sub1", +0x14 "sub2", +0x18 (name not resolved). 0 = connected.
+    +0x10 "sub1", +0x14 "sub2", +0x18 "sub3". 0 = connected.
   * FUN_0032d392 (a camera-button handler; the property is "pushBtnIdx") picks the screen:
       unit == 0  -> IstMVC          (multi-view camera unit)
       sub1 == 0  -> IstFrontCamera
@@ -149,12 +149,84 @@ from the MVC ECU (ConnectionInfo "unit"), not from the head unit.
      first. Like any flash, it waits for the SD dump.
   c. Full MVC kit: not worth it (an ECU, four cameras and calibration).
 
+7. FOLLOW-UP 2026-12-26 (second pass)
+-------------------------------------
+The owner treats G7 = BACK LT as settled (on the iMID, 12 V on BACK LT enters video mode).
+
+7a. What the "unit" box is: a combined MULTI-VIEW CAMERA + PARKING-ASSIST unit on B-CAN.
+    The field names are MEASURED; the reading of them is INFERRED.
+  * The HMI's table of signals decoded from B-CAN (UTF-16 names, HMIManager file offset
+    ~0x716a00-0x717c00) has a group of signals from one unit:
+      mvcpaDispStatus, mvcpaAutoDisplay, mvcpaPaAct, mvcpaVoiceInfo, mvcpaVoiceReq,
+      mvcpaCustomize1/2/3/5, mvcpaPaCustomize1/2/3, mvcpaVswFail
+    That is "MVC + PA" (parking assist): display status, auto display, PA active, voice
+    announcement, customise settings, and a fault flag ("Vsw" not decoded). The same table
+    also has the parking-sensor and switch signals: dispFrontLeft/Right/Center,
+    dispRearLeft/Right/Center, soundFront/Rear, camSwPush2 / camSwPush2Hold (a camera
+    button), backltsw, atr / atp (A/T in R / P), transmission, turnR / turnL.
+  * The unit's settings class sCamera::UnitSettingInfo (getter FUN_00127524) has: traceLine,
+    indicationLine, autoShowForward, forwardView, backwardView, autoShowSlowDown,
+    defaultParkingMode, backParkingMode, parkingAnnounce.
+  * The HMI string "MVC_InterruptMainCamera" says the unit's video comes in on the MAIN
+    camera input. LaneWatch is "..._InterruptSubCamera". The screen-transition controllers
+    are CameraInterruptMainControl.csc and CameraInterruptSubControl.csc.
+  * So "unit" = Honda's Multi-View Camera System ECU, in its version with parking sensors.
+    It does the stitching (section 5), is configured and announced over B-CAN, and its one
+    video output goes to the main input, which on this unit is G15 CAMERA V (INFERRED: the
+    only main camera input on connector G). It is not the CR-V's own three-view rear camera:
+    that one is the rear camera of type 3, sensed by pins (section 3).
+
+7b. Which video input the front/corner camera uses: the SUB input, G20 LWC VID.
+    INFERRED-strong from:
+  * The head unit has exactly two analogue camera inputs, G15 (main/rear) and G20 (LaneWatch).
+  * The HMI splits camera screens into "main" and "sub" interrupts. LaneWatch, the camera on
+    G20, is the "sub camera".
+  * The front/corner cameras are the ConnectionInfo "sub1"/"sub2" entries, and their display
+    panels are the sub panels.
+  * The display panels are matched by name in FUN at 0xe24f4..0xe2636 (an index for each, used
+    through vtable slot 0x1ac): (0x70b0bc, not decoded) = 0, SubCameraPanel1 = 1,
+    SubCameraPanel2 = 2, SubCameraPanel3 = 3, RearCameraPanel = 4, CameraUnitPanel = 5,
+    (0x70affc, not decoded) = 6.
+  What would overturn it: the panel index -> video input mapping (in the display/VIO layer,
+  not traced) putting sub panels on G15.
+
+7c. What triggers the front/corner camera screen: settings, not reverse.
+    The field names are MEASURED; the reading of them is INFERRED.
+  * sCamera::SubSettingInfo (getter FUN_001272d0): autoShow, delayAutoShowCancel,
+    autoShowIntersection, guideMapInterruption, showGuideLine, maskHeight.
+  * sCarStat::FrontCameraDisplayInfo (getter FUN_0012914c): roadType, frontSignal. The
+    navigation side tells the camera logic about the road ahead.
+  * sCamera::ViewParam (FUN_001277bc): viewMode, optimumView, zoomVertical/Horizontal,
+    positionVertical/Horizontal. This is the dealer view adjustment, CCViewAdjust 0x530A.
+  * Together: the front camera can show itself automatically ("autoShow", presumably at low
+    speed), automatically at intersections ("autoShowIntersection", fed by navigation road
+    type and signals), interrupt the navigation guidance map ("guideMapInterruption"), draw
+    guide lines, and mask part of the image ("maskHeight", e.g. the bumper). This matches the
+    Honda Access JP front camera: automatic when stopped or slow, or at registered points.
+    A camera button (camSwPush2 on B-CAN) is the likely manual trigger.
+    OPEN: the speed threshold, and whether a manual trigger exists on a car with no camera
+    button.
+
+7d. Which code fills sub1/sub2: STILL OPEN.
+  * UICamera_Detector's start-up method (0x17f69c, disassembled with sh4dis_cap) builds and
+    sends Micon requests for camera connection, MVC status and power/view mode
+    (MiconMsgLib ord 611 / 615 / 616 ...). The reply class MiconMsg_CameraConnectInfo is
+    ctor ord 611 / dtor 1850 (micon_ord_class.py).
+  * micon_msg_ids.py prints 0x5353 for CameraConnectInfo, but the request is 0x5380 and the
+    sub-CPU answers that with wire 0x5300. So 0x5300 is the likely real ID. The decoder's
+    0x5353 reading is suspect.
+  * ConnectionInfo has a 6th field, "sub3" (the getter's last name). So there are up to three
+    sub cameras, matching SubCameraPanel1..3.
+  * The writer of the ConnectionInfo fields was not found. The data classes travel through
+    EBLib events, and Ghidra has no functions over most of the event-handler code.
+    Candidates: the sub-CPU's 0x5300 bytes 035E (camera 2: UARTA0 link, power pin 0x6c) and
+    035F (camera 3: serial "A1"/"B1" frames). Which of them is sub1 is unknown.
+
 NEXT STEPS
 ----------
-  * On the car: the G7 test (section 2).
+  * On the car: the G7 test (section 2), now low priority.
   * Firmware:
-    - find the HMI handler of wire 0x5300 (and of the B-CAN replies) that writes
-      ConnectionInfo;
-    - find which video input the FrontCornerCamera screen selects (G15 vs G20);
-    - find what triggers that screen (button, speed, saved location, or reverse).
+    - the panel index -> video input mapping (display layer), to confirm 7b;
+    - the ConnectionInfo writer (7d);
+    - the autoShow speed threshold (7c).
   * The task 0x29 tick period, which gives the reverse debounce in ms.

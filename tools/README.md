@@ -26,6 +26,8 @@ checksum that sync invalidated. Syncing first silently copies the stale value.
 | `msvc_vtables.py` | Recovers vtable-only classes Ghidra misses |
 | `sh4_funcstart.py`, `sh4_starts_range.py` | Function-start heuristics |
 | `exports.py`, `strs.py` | Export tables; string extraction |
+| `poolchain.py <pe> <decompile.c>` | Follows every `_LAB_`/`_DAT_`/`PTR_` token of a decompile through up to 3 pointers and prints what it ends at |
+| `poolusers.py <pe> <hexPoolVA>...` | The instructions that load a literal-pool word (to find the code behind a pool reference) |
 | `poolres.py <pe> <hexVA>...` | Names SH4 literal-pool words (the `_LAB_`/`_DAT_` globals in decompiles): import, UTF-16 or ASCII string |
 
 `sh4dis_cap.py` needs capstone ≥ 5 (for `CS_ARCH_SH`), vendored next to the tools:
