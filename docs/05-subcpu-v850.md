@@ -79,6 +79,11 @@ Frame layout and register use in the which-wire note.
 
 `gpio_set_pin` (`0x88ca6`) = `setPin(logical_id, value)`, 94 port writes.
 Values: `0` low · `1` high · `2` release to input · `4` toggle.
+With `2` it also **reads**: it returns the port data bit (e.g. pin `0x52` = `0xFFFFF008`
+bit 2, direction `0xFFFFF028`). Task `0x29`'s debounced input sampler
+(`FUN_000a3948` / `FUN_000a40b8`) reads every switch input this way, e.g. pin `0x52` = reverse
+(INFERRED G7 `BACK LT`), `0x6e`/`0x71`/`0x6f` = rear-camera type. See
+[notes/Front-Camera-and-Reverse-Trace.txt](notes/Front-Camera-and-Reverse-Trace.txt).
 
 MMIO address = `0x10000 + disp` for `st.b` / `set1` / `clr1` / `tst1 rX,-0xNNN[r0]`.
 Port block at `0xFFFFF400`: data `+0x400+n`, direction (PM) `+0x420+n`, PFC `+0x440+n`.

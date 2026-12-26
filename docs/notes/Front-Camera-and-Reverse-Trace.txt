@@ -1,0 +1,160 @@
+FRONT CAMERA ON THE HEAD UNIT: reverse input, camera detection, front/corner/multi-view code
+=========================================================================================
+State as of 2026-12-26. Static analysis only: nothing tested on the car, nothing flashed.
+Grades: MEASURED (read from code or the service manual) / INFERRED / OPEN.
+Raw decompiles are kept outside the repo (firmware/analysis/frontcam/), as is the Ghidra
+project the trace was done in (firmware/GhidraProjects/crv-hmi-frontcam: a copy of crv-hmi,
+plus functions created at vtable slots and pool addresses).
+
+WHY
+---
+Hypothetical: if the 2012-14 iMID were replaced by one that talks GA-Net to this head unit,
+the iMID's video input (which hosts the owner's front parking camera) would be gone. Can the
+head unit show a front camera itself, with no extra screen?
+
+The unit came from a 2015-16 CR-V with LaneWatch (EX-L / Touring), per the owner. Its
+connector G has the LaneWatch pins fitted. The owner rules out using LaneWatch itself,
+because LaneWatch expects a calibrated camera.
+
+1. CONNECTOR G (NAVI_15.pdf, "Audio Unit Connector", MEASURED)
+---------------------------------------------------------------
+  G1 / G13  F-CAN_L / F-CAN_H   communication (the head unit is on the powertrain CAN too)
+  G2        SH CAMERA           shield for G3, G4, G15, G16, G19
+  G3        CAMERA GND          ground for video signal
+  G4        RC GND              ground for rear-camera power
+  G5 / G18  CAMERA BIT0 / BIT1  rear-camera mode select
+  G6*       LWC SW              LaneWatch on/off from the LaneWatch switch
+  G7        BACK LT             "Detects reverse signal of select lever from reverse relay circuit"
+  G8*       LWC VID GND         ground for LaneWatch camera
+  G9*       LWC SH              shield for G8, G20-G23
+  G15       CAMERA V            rear-camera video
+  G16       CAMERA VCC          rear-camera power
+  G19       CAMERA ADPT         rear-camera connection detect
+  G20*      LWC VID             LaneWatch-camera video
+  G21*      LWC VCC             LaneWatch-camera power
+  G22*/G23* UNIT TO LWC / LWC TO UNIT   communication with the LaneWatch camera
+  (* = with LaneWatch). Connector H = HDMI in (TMDS pairs).
+
+2. HOW THE HEAD UNIT LEARNS "IN REVERSE"
+-----------------------------------------
+Answer: from a wire input on the sub-CPU. The car's CAN data can never say "in reverse".
+So 12 V on G7 alone should bring up the rear-camera screen in any gear. The code is
+MEASURED; that the pin is G7 is INFERRED.
+
+  * gpio_set_pin(pin, 2) READS a pin (MEASURED). It sets the pin's direction bit to input
+    and returns the port data bit. For pin 0x52 that is the PM bit at 0xFFFFF028 and the data
+    bit at 0xFFFFF008, both bit 2. FUN_000a40b8 compares the return value with the expected
+    level.
+  * Sub-CPU task 0x29, FUN_000a3948, samples input pins with debouncing (FUN_000a40b8: a
+    change must persist for N consecutive samples). Logical pin 0x52 is sampled in the
+    every-16th-call block with N = 20, and stored at 0x03FF457E.
+  * FUN_000a4214 builds internal message 0x40. The TX table entry is int 0x40 -> wire
+    0x1200, builder 0x5ddf4. The value is 1 when pin 0x52 is active; otherwise it is the byte
+    at 0x03FF080B (0xFF is sent as 2).
+  * 0x03FF080B is written only by FUN_00036f64, a frame handler of the B-CAN service task
+    (0x0e). It takes the value 0 when (frame byte 9 & 0xC0) == 0x40, otherwise 2. It also
+    sends that value on its own as int 0x42 -> wire 0x1201. This source can only be 0 or 2.
+  * HMIManager UICamera_ShiftPosition::set (0x180c50): 2 is ignored, 1 = enter the camera,
+    0 = leave the camera (then the RearDeley hold, docs/08-camera.md). No debounce on the HU
+    side.
+  * MiconMsg_ShiftInfo (wire 0x1212) is NOT in the sub-CPU TX table (0x184B0-0x18880). The
+    sub-CPU never sends it. The class name is a red herring.
+  * Pin 0x52 = G7 BACK LT is INFERRED: it is the only path that produces "1". The 20-sample
+    debounce adds a delay, which is OPEN in ms (the task 0x29 tick period is not measured).
+  * Would overturn it: 12 V on G7 in Park does not bring up the camera.
+    Test: car in Park, 12 V on G7 through a fused switch.
+  * Consequence for a front-camera switcher box, which drives G7 and switches the video on
+    G15: the head unit will show its picture in Drive, and CAN cannot cancel it.
+
+3. HOW THE HEAD UNIT DECIDES WHICH CAMERAS EXIST
+------------------------------------------------
+Sub-CPU (MEASURED):
+  * Rear camera: input pins 0x6e / 0x71 / 0x6f (same debounce routine, N = 3) give
+    "present" (0x03FF9C80 = 0x90) and type 3 / 2 / 4 (0x03FF9C81). FUN_00032224.
+  * Camera 2 (0x03FF9C84/85): present (0x90, type 2) only when 0x03FF0329 == 2, the UARTA0
+    link (serial_hal channel 6) is up, pin 0x19 does not read 1, and config item 0x0e == 1.
+  * Camera 3 (0x03FF9C88): set from frames received from a serial device (FUN_0003270c parses
+    ASCII-looking records "A1" / "B1": 0x41 0x31 / 0x42 0x31).
+  * The three presence bytes go to the head unit in wire 0x5300 (int 0x46, FUN_000322f4 builds
+    0x03FF035D/5E/5F). The head unit asks with 0x5380.
+  * Other camera pins in the same sampler: pin 0x6b (8 samples) -> int 0x41 -> wire 0x5304
+    CameraLWCSWOperationInfo = the LaneWatch switch G6 (INFERRED from the name). Pin 0x70 ->
+    int 0x49 -> wire 0x5303 CameraMVCStatusInfo, payload {0, pin state}.
+
+Head unit (MEASURED):
+  * sCamera::ConnectionInfo (vtable 0x72424c, 0x1c bytes, every field defaults to 2). Its
+    property getter FUN_00127054 names the fields: +4 "rear", +8 "rearWide", +0x0c "unit",
+    +0x10 "sub1", +0x14 "sub2", +0x18 (name not resolved). 0 = connected.
+  * FUN_0032d392 (a camera-button handler; the property is "pushBtnIdx") picks the screen:
+      unit == 0  -> IstMVC          (multi-view camera unit)
+      sub1 == 0  -> IstFrontCamera
+      sub2 == 0  -> IstConerCamera  (sic)
+  * UICamera_DetectorHONDA (vtable 0x73c78c) at start-up (FUN_0016eab4):
+    - asks for CameraMVCStatusInfo (MiconMsgLib ord 613/1852);
+    - sends two B-CAN frames through the sub-CPU (BCANReceiveDataInfo objects, ord 585 / 4518 /
+      9422 / 9942 / 9938 / 1824), IDs 0x0AF87010 and 0x12F81010, 8 data bytes, each while its
+      "detected" flag is still 0.
+    FUN_00170970 sends a third, 0x12F8F6C0 with data 80 00 00 00. What answers these
+    frames is OPEN. The parking-sensor / obstacle-detection classes
+    (sCamera::ParkingSensorInfo, ObstacleDetectionInfo) are also served by this detector, so
+    the frames may belong to those rather than to cameras.
+
+INFERRED from the above: front and corner cameras are "sub" cameras. They announce
+themselves over a data link (the sub-CPU's serial paths, or B-CAN), not over a presence pin
+like the rear camera. Their video most likely comes in on the LaneWatch input G20 (the HMI
+names "LaneWatch_InterruptSubCamera", "...NotConnect_InterruptSubCamera" treat LaneWatch as a
+"sub camera"), with power from G21 (sub-CPU pin 0x6c, switched by byte 1 of 0x53C1 when the
+camera-2 type is 2).
+OPEN: the 0x5300 byte -> ConnectionInfo field mapping (the HU-side parser is not found yet),
+which video input FrontCornerCamera actually selects, and what triggers that screen.
+
+4. THE FRONT / CORNER CAMERA FEATURE (HMIManager strings, MEASURED; product match INFERRED)
+------------------------------------------------------------------------------------------
+Screens:
+  * Screen/Camera/FrontCornerCameraDisplay.csc and FrontCornerCameraSetting.csc;
+    ScreenTransition/FrontCornerCamera.tcd (modeId 33).
+  * GoToNormalFrontCamera / GoToNormalCornerCamera; Parts/Common/CornerCameraGuideLine.usc.
+  * Dealer adjustment: Diag/CornerCameraAdjustment*, TenKeyForCornerCameraViewNumber.
+  * Data: sCarStat::FrontCameraDisplayInfo.
+  * Micon 0x530A CCViewAdjustInfo (corner-camera view adjust).
+Calibration: the LaneWatch calibration the owner is wary of has its own messages (0x5345
+ReplyLWCAimingStart, 0x5346 ReplyLWCMarkerStart, 0x53C5/0x53C6 requests). Nothing like that
+was found for the front camera, only a view-number setting.
+Product match (INFERRED): Honda Access Japan "Front Camera System" 08A75-PF6-000 (Vezel / Fit,
+Honda navi). It mounts on the front plate frame, has "3-view switching" with guide lines, and
+switches on automatically when stopped or slow, or at locations the driver has saved.
+
+5. MULTI-VIEW CAMERA (MVC): HOW SEVERAL CAMERAS ARE SHOWN
+--------------------------------------------------------
+Honda's Multi-View Camera System (Japan Odyssey, 2008 on) has four wide-angle cameras: front,
+both door mirrors and rear. Their feeds go to a separate camera ECU. The ECU synthesises a
+top-down "ground view" and draws the projection lines from the steering angle. It outputs
+ONE video to the navigation screen (Honda press release and owner's manuals). Front and side
+views work at or below 12 mph (20 km/h) from the CAMERA button, and the screen leaves above
+15 mph (25 km/h).
+This firmware's MVC screens (MVCMain, MVCCameraSettingTabList) carry view icons for rear
+normal, rear wide, rear with guide lines, front with guide lines, side, and front
+bird's-eye/top-down (MVC_VIEW_ICON_RNV/RWV/RV_GV/FV_GV/SV/FBV). INFERRED: the head unit draws
+only the buttons and icons over the ECU's single video and sends view requests; it does not
+stitch cameras itself. So with several cameras fitted, the top-down and split views come
+from the MVC ECU (ConnectionInfo "unit"), not from the head unit.
+
+6. OPTIONS THIS LEAVES (hypothetical)
+-------------------------------------
+  a. Switcher box on G15 + G7 (off-the-shelf). Supported by section 2. Rear-camera screen only,
+     with whatever the head unit overlays on it.
+  b. Native front-camera screen: make ConnectionInfo.sub1 read "connected", either by imitating
+     the camera's announcement on its link or by patching where the head unit fills
+     ConnectionInfo. Then feed the camera's video to G20. Needs the OPEN items in section 3
+     first. Like any flash, it waits for the SD dump.
+  c. Full MVC kit: not worth it (an ECU, four cameras and calibration).
+
+NEXT STEPS
+----------
+  * On the car: the G7 test (section 2).
+  * Firmware:
+    - find the HMI handler of wire 0x5300 (and of the B-CAN replies) that writes
+      ConnectionInfo;
+    - find which video input the FrontCornerCamera screen selects (G15 vs G20);
+    - find what triggers that screen (button, speed, saved location, or reverse).
+  * The task 0x29 tick period, which gives the reverse debounce in ms.

@@ -26,6 +26,7 @@ checksum that sync invalidated. Syncing first silently copies the stale value.
 | `msvc_vtables.py` | Recovers vtable-only classes Ghidra misses |
 | `sh4_funcstart.py`, `sh4_starts_range.py` | Function-start heuristics |
 | `exports.py`, `strs.py` | Export tables; string extraction |
+| `poolres.py <pe> <hexVA>...` | Names SH4 literal-pool words (the `_LAB_`/`_DAT_` globals in decompiles): import, UTF-16 or ASCII string |
 
 `sh4dis_cap.py` needs capstone ≥ 5 (for `CS_ARCH_SH`), vendored next to the tools:
 
@@ -38,6 +39,7 @@ python3 -m pip install --target tools/pylibs capstone
 | Tool | Does |
 |---|---|
 | `micon_msg_ids.py <MiconMsgLib.dll> <rtti.json> [substring]` | `MiconMsg` class → 2-byte wire ID, by decoding each ctor. `<rtti.json>` comes from `rtti_map.py`. Default filter `Camera` |
+| `micon_ord_class.py <MiconMsgLib.dll> <rtti.json> <ord>...` | Export ordinal → message class (ctor by the vtable it loads, or vtable slot). Shared getters print `-` |
 | `rnparts.py`, `routes.py` | Resona parts and routing tables |
 
 ## A note on `-I`

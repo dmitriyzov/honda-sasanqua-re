@@ -52,6 +52,13 @@ no race remains. Evidence for each assumption:
 `UICamera_ShiftPosition` (`0x180c50`) has **no debounce** — both constants at `0x73dd70`
 and `0x73dd74` are zero.
 
+**Where "in reverse" comes from:** the sub-CPU sends wire `0x1200`. Its value is 1 only when
+input pin `0x52` is active, with a 20-sample debounce in the sub-CPU. The pin is G7 `BACK LT`
+(INFERRED). Otherwise the value comes from a B-CAN field, which can only be 0 or 2. So the car's
+CAN data cannot put the unit into camera mode, and 12 V on G7 should. Detail, plus how the unit
+detects front, corner and multi-view cameras:
+[notes/Front-Camera-and-Reverse-Trace.txt](notes/Front-Camera-and-Reverse-Trace.txt).
+
 ## Camera power vs. view mode
 
 The unit's only outbound camera command is `CameraPowerViewModeCtrlInfo` (`MiconMsgLib`

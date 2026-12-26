@@ -102,6 +102,7 @@ table targets) a function first.
 | `CallChainUp` | `out depth addr` | Callers upward, breadth-first, to a given depth. |
 | `GrepInsns` | `out regex N` | Every instruction matching a regex, with N instructions of context. |
 | `MakeFuncBefore`, `ScanBackDecomp` | | Create a function where Ghidra has none (after the previous function / back to the SH4 prologue). |
+| `CreateDecompSafe` | `out addr…` | Create a function at each exact address (e.g. RTTI vtable slots), decompile it, one try/catch per address. Pass addresses as separate arguments (zsh does not word-split `$VAR`). Name the `_LAB_` pool words afterwards with `tools/sh4/poolres.py`. |
 | `SetAnalysisOpts` | | Set analysis options before a headless import. |
 | `ListExternalSymbols`, `MapExternalReferences`, `TraceExternalCallers`, `TraceExternalRefs`, `SearchFunctionNames` | | Imports/exports and name search. |
 | `CreateDecomp`, `DumpPtrs`, `FindValue`, `TraceAddressRefs`, `TraceDispatchTable`, `TraceGlobals`, `TraceRTTIMetadata`, `TraceSelectedStrings`, `TraceSwitch` | | Early one-off helpers, several with addresses hard-coded for the question they answered. Kept for reproducibility; read before reusing. |
