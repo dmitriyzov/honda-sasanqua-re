@@ -324,9 +324,28 @@ LaneWatch replies. Static analysis only: no camera has been captured on the wire
   comes from Diag.exe's UIAutoTest service. The key event "diag1" (key code 0x120, keyTable in
   initDB.dat) opens diag mode without that parameter, i.e. the ordinary diagnostics.
   OPEN: what sets autoTestMode = 1 (AutoTestModeInfo, wire 0x6702, is not in this sub-CPU's transmit
-  table, so probably factory equipment); which buttons produce key 0x120; whether the second copy
+  table, so probably factory equipment); whether the second copy
   of the Syscom screen, registered in another diag state group (0x54F1B4), is reachable from the
   ordinary diagnostics.
+
+8h. The buttons behind "diag1" (2026-12-29, MEASURED unless marked)
+  Sub-CPU key task 0x07. FUN_0004E7F4 looks at which front-panel buttons are held together;
+  FUN_0004CFC8 acts on the result; NEventWatcher.exe turns the raw key byte into a key code (table
+  0x2B8E40) and keyTable in initDB.dat names it.
+    held together                    hold     raw    key
+    EJECT + AUDIO + HOME             1000     0xF1   diag1   opens the ordinary diagnostics
+    DAY/NIGHT + HOME                 at once  0xF2   diag2   "IstExitDiag" on several diag screens
+    AUDIO + HOME                     1000     0xF3   diag3
+    DAY/NIGHT + MENU                 1000     0xF4   diag4
+    DAY/NIGHT + steering menu key    1000     0xF4   diag4
+  1000 is in timer units, about 1 s (INFERRED: the same timer is read as ms elsewhere). Any other
+  button held at the same time cancels it.
+  Wiring agrees: AUDIO and DAY/NIGHT are steps of one resistor ladder, VOL-, VOL+, HOME, MENU, BACK of
+  another, and EJECT has its own input (0x10), so all three can be read at once.
+  HMI: GlobalHardKey, U,p_diag1 -> opens screen mode 0x2C with no parameter = DiagForDealer. Guard
+  0x4D7928: the start-up in-line-diag check (setting 0x3009F) must have finished (non-zero).
+  HOME is ignored in some power states (FUN_0004F97C, states 1, 2, 3, 6; names not decoded).
+  OPEN: not tried on a unit; the button names are the firmware's, not read off the bezel.
 
 9. FRONT CAMERA: ACTIVATION, AND PRIORITY AGAINST REVERSE (2026-12-28)
 ----------------------------------------------------------------------
