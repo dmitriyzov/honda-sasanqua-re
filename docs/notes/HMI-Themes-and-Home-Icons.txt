@@ -1,0 +1,104 @@
+HMI COLOUR THEMES, THE UI IMAGE ARCHIVE, AND THE HOME-SCREEN CAMERA ICON
+=========================================================================
+State as of 2026-12-28. Static analysis of the VER 014E CarPlay MEF only: nothing tested on
+the car, nothing flashed. Grades: MEASURED (read from code or data) / INFERRED / OPEN.
+Raw decompiles are kept outside the repo (firmware/analysis/hmi-themes/, hmi-home/), as are
+the extracted images (firmware/analysis/hmi-images/). The Ghidra projects are crv-hmi
+(HMIManager.exe) and crv-eblib (EBLib.dll).
+
+
+1. WHERE THE UI IMAGES ARE (MEASURED)
+------------------------------------
+They are in the MEF, not only on the SD card. DATA_INF #1 (MEF offset 0x5b86000) starts with a
+"UIDF" file list: "UIDF", u32, u64, then { u32 size, u16 namelen, UTF-16 name } per file.
+The size in front of a name belongs to the PREVIOUS entry (the list is shifted by one).
+One of the files is windows\image.iarc (0x21dfce0 bytes, starting at DATA1 + 0x521a):
+
+  +0x00     u32 count (5753)
+  +0x2c     hash buckets, 10753 x { u32 start, u32 n }
+  +0x15038  entry table, 16 bytes each: { u32 type, u32 nameoff, u32 dataoff, u32 size }
+            type 0 bmp, 1 gif, 2 jpg, 3 png
+  +0x31088  name pool (UTF-16, NUL-terminated): name = 0x31088 + nameoff
+  +0x9ea5c  data: blob = 0x9ea5c + dataoff
+
+7,172 files: 3,797 GIF, 3,372 PNG, 1 JPG, 1 BMP. One file named .png is stored as a GIF.
+Trap: reading the entry one field out of phase pairs every name with the next file's data
+(HOME_Camera comes out as an HDD icon). Check a few names against their pictures.
+Tool: tools/mef/extract_iarc.py.
+
+
+2. COLOUR THEMES (MEASURED unless marked)
+----------------------------------------
+A theme is a different set of image files plus some colour values, NOT a tint applied
+in code. Themed images come in five files, suffix _01.._05.
+
+  Menu row   DB column   Suffix   Colour             Saved value (UICommonLib setting 0x10c)
+  0 BLUE     0           _01      blue               0
+  1 AMBER    1           _02      amber              2
+  2 RED      2           _03      red                1
+  3 PURPLE   3           _04      purple             3
+  (none)     4           _05      silver/grey-blue   never saved by the menu
+
+* The popup in Screen/System/SystemSettingTabListKA (FUN_002e8484) builds a 4-string list:
+  BLUE, AMBER, RED, PURPLE. The 4 is the array size passed to the list constructor.
+* FUN_0060f5cc(column) calls EBLib.dll ordinal 642 ("set active column") on five tables:
+  Parts__ButtonBackgroundColor, Parts__ColorVariationDBAnime, Parts__ButtonImageDBAnime,
+  Parts__CaptionPictureImageDBAnime, IndexColorDB (EBLib FUN_41320b4c -> FUN_4132fd18).
+* initDB.dat (Windows\initDB.dat, stored uncompressed in the MEF) holds each themed image as
+  five consecutive UTF-16 path cells in _01.._05 order (384 rows; 502 "_04" paths in total).
+  Ten other sets run _00.._04 / _00.._05 and belong to different tables.
+* The saved value uses another order (0 Blue, 1 Red, 2 Amber, 3 Purple). Writer FUN_0018f1d4,
+  reader FUN_0018f194. Remaps: menu row -> saved in FUN_002e8484 (0,2,1,3; anything else ->
+  0); saved -> column at boot in FUN_00528564 (same swap; anything else -> 0 = Blue); saved ->
+  column after Siri/voice in FUN_00238f34 / FUN_00277410 (table {0,2,1,3,4}).
+* Column 4 (_05, silver) is selected only by code: FUN_00238e20 (Screen/MirrorLink/
+  VRSmartPhoneSiri, next to isSiriNotStopped), Common/VRControl (FUN_00278424) and
+  FUN_00272564 (currentModuleID / currentModeID). The saved colour is restored afterwards.
+  INFERRED: silver is the "voice recognition is listening" look. WHY Honda kept it out of
+  the menu is not in the firmware (OPEN).
+* FUN_0036c63c (a palette diagnostic screen) saves prevColorVariation, forces column 0, and
+  FUN_0036c7a8 restores it.
+
+Making silver selectable (ideas, none built or tested):
+  a. Replace PURPLE with silver, data only: in initDB.dat rewrite each _04 path cell of the
+     five-cell rows to its _05 name (same length, in place), copy column 4's values into
+     column 3 of Parts__ButtonBackgroundColor and IndexColorDB (cell format OPEN), and change
+     the English "PURPLE" label text to "SILVER" (same length; the initDB string at 0x20615c
+     is the candidate, OPEN). No code change: saved value 3 still means "column 3".
+     Side effect: the voice-recognition look no longer differs from the theme.
+     OPEN: whether initDB.dat has its own integrity check (its header has two unexplained
+     words); the MEF section checksums are handled by mef_repack.
+  b. A real fifth row: the menu list size (4), the row->saved remap in FUN_002e8484, the
+     boot remap in FUN_00528564 (which maps 4 to Blue), and the popup layout for a fifth
+     button all need changing. Much more work than (a).
+  Either way it is a flash, so the dump-first rule in 11-safety-and-recovery.md applies.
+
+
+3. HOME-SCREEN ICONS (MEASURED unless marked)
+--------------------------------------------
+Home slots (FUN_005cc6d4, switch on keepButtonArray): 0 Navi, 1 Phone, 2 Info, 3 Audio,
+4 Camera, 5 Setting, 6 HELPNET, 7 HondaLink, 8 CarPlay. Icon keys live in
+Parts__CaptionPictureDBAnime (ICON_COMMON_HOME_*).
+
+Slot 4 (Camera) reads sCamera::ConnectionInfo (FUN_00126fd8: 0x1c bytes, all fields 2 =
+not connected; filled from UICommonLib setting 0xe by FUN_0018b128). Fields: +4 rear,
++8 rearWide, +0xc unit, +0x10 sub1, +0x14 sub2, +0x18 sub3; 0 = connected.
+  * unit (multi-view camera + parking-assist ECU) connected -> icon
+    ICON_COMMON_HOME_PARKING_SENCOR, caption CAMERA; greyed (maskState) when the value from
+    UICommonLib 0x13 is 2, 3 or 4 (meaning OPEN).
+  * else, if neither sub1 nor sub2 is connected -> the slot is left EMPTY.
+  * else -> ICON_COMMON_HOME_CAMERA, functionType 8, caption FRONT_CAMERA2 (sub1, front
+    camera) or BTNCAP002 (sub2, corner camera).
+  "rear" is never checked, so a car with only a rear camera gets no Camera icon: reverse
+  shows the rear view by itself. The icon is a manual "show the front / corner / multi-view
+  camera" button.
+  INFERRED: the PARKING_SENCOR key draws HOME_Camera2.png (top-down car). Its key sits next
+  to ICON_COMMON_HOME_CAMERA in initDB.dat just as HOME_Camera2 sits next to HOME_Camera in
+  the path cells; the row link itself was not decoded.
+  See notes/Front-Camera-and-Reverse-Trace.txt for who fills ConnectionInfo (still OPEN).
+
+Unused icons: ICON_COMMON_HOME_MIRROR_LINK, _APP_MODE and _INFORMATION_GATEWAY (images
+HOME_MirrorLink, HOME_APP, HOME_InfoGateway) exist in initDB.dat and the image archive, but
+the slot switch above has no case for them, and HMIManager.exe contains no "Gateway" string
+at all. HOME_InfoGateway.png is a plain grey disc with the words "Info Gateway". What
+service it was for is not in this firmware (OPEN); it is unused in this build.

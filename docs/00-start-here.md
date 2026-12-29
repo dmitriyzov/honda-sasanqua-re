@@ -69,6 +69,13 @@ switched on in software but its USB chip is probably on a developer board; the k
 logs to a serial port whose pin is not yet found. Look for it on the bench before the first
 flash.
 
+## "I want to change how the screen looks"
+
+[notes/HMI-Themes-and-Home-Icons.txt](notes/HMI-Themes-and-Home-Icons.txt) — where the UI
+images are in the MEF (and `tools/mef/extract_iarc.py`), how the BLUE / AMBER / RED / PURPLE
+themes work, the hidden silver theme used during voice control, and why the home-screen
+Camera icon only appears with a front, corner or multi-view camera.
+
 ## "I want a setting in the menu instead of a reflash"
 
 [13-ui-settings.md](13-ui-settings.md) — what the UI is made of, where settings are stored,

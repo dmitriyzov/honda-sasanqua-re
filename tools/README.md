@@ -11,6 +11,7 @@ with `python3 -I` so the firmware directory cannot inject a module.
 | `mef_drop_sections.py in.mef out.mef SYS_INF LDA_INF` | Remove TOC entries without moving any bytes. `--list` to show the TOC |
 | `mef_sync_bintoc.py in.mef out.mef` | Make the binary TOC agree with the ASCII one. `--verify` to report only |
 | `cksum_id.py`, `ck2.py` | The search harness that originally identified the checksum algorithm. Kept for re-deriving it on another build |
+| `extract_iarc.py SwUpdate.mef outdir` | Extract the 7,172 UI images (GIF/PNG) from `windows\image.iarc` in DATA_INF #1, plus `index.tsv`. Offsets are for the VER 014E CarPlay MEF; see [docs/notes/HMI-Themes-and-Home-Icons.txt](../docs/notes/HMI-Themes-and-Home-Icons.txt). The output is firmware content: keep it outside the repo |
 
 **Order matters: `mef_repack` → `mef_sync_bintoc` → `mef_repack`.** Repack fixes the ASCII
 checksum, sync carries it into the binary record, the second repack fixes the header
