@@ -305,8 +305,48 @@ are in the same order. They are not; FUN_0011f65c copies them in a different ord
     the record has checks (not decoded), and other bytes in it select the vehicle and equipment.
   * RequestFileExtEEPROMWrite (0x7292) exists in MiconMsgLib, but this sub-CPU has no route for it.
 
-OPEN: the EEPROM record's check bytes; how to reach the service menu from Diag.exe's screens; the voltage level; frame bytes 5-10 of the
+OPEN: the EEPROM record's check bytes; how to enter the mode that holds the service menu (8g); the voltage level; frame bytes 5-10 of the
 LaneWatch replies. Static analysis only: no camera has been captured on the wire.
+
+8g. The way into the service menu (2026-12-28)
+  Diag.exe side (MEASURED): class UIDiag_RadioTunerCheck (test ID 0x38). Starting the test sends
+  RequestSysComDebugDisplay(on), stopping it sends off, and its key call sends key 1-4.
+  Head-unit screen: Screen/MyFactoryDiag/SyscomFreeModeMyFactoryDiag, opened by the "Syscom Free Mode"
+  button. Its handlers start HMI test 50, send keys 0-3 from exactly four buttons and refresh a text
+  field on DiagInfoUpdated (0x35D708-0x35D78C). Handlers MEASURED; that they belong to this screen
+  and that HMI test 50 = Diag test 0x38 is INFERRED-strong (the HMI and Diag number tests
+  differently: HMI 56 is ANC Setting).
+  Four sub-CPU prompts match: "[1]Up [2]Down [3]Enter [4]Menu".
+  Path: factory menu MyFactoryDiagMenu, buttons 0-6 = Test Pattern, Touch Panel Calibration,
+  Flicker Adjustment, ALL CLEAR, SYSCOM, Update, Serial Debug. ALL CLEAR is next to SYSCOM.
+  Entry (MEASURED): the diag mode shows the factory menu only when it is opened with the parameter
+  "Syukken" (factory shipping check), which FUN_005517e4 passes when autoTestMode == 1. That value
+  comes from Diag.exe's UIAutoTest service. The key event "diag1" (key code 0x120, keyTable in
+  initDB.dat) opens diag mode without that parameter, i.e. the ordinary diagnostics.
+  OPEN: what sets autoTestMode = 1 (AutoTestModeInfo, wire 0x6702, is not in this sub-CPU's transmit
+  table, so probably factory equipment); which buttons produce key 0x120; whether the second copy
+  of the Syscom screen, registered in another diag state group (0x54F1B4), is reachable from the
+  ordinary diagnostics.
+
+9. FRONT CAMERA: ACTIVATION, AND PRIORITY AGAINST REVERSE (2026-12-28)
+----------------------------------------------------------------------
+Read from the HMI event tables {event, source, 0, guard, action, x, flag} in HMIManager .rdata.
+MEASURED unless marked.
+  * Manual: the home Camera button -> IstFrontCamera -> the FrontCornerCamera screens in the normal
+    screen layer. The camera screen has two buttons that change the view. "Back" leaves it.
+  * Automatic: on OperationRestrictionStatus (HMI driving restriction 8). When the restriction is
+    off, front or corner is connected, "autoShow" is set, and the navigation road-type conditions
+    allow it, FUN_002b17ac opens it in the sub-camera interrupt layer (0x11, screen 0x21). The same
+    test runs once after the start-up screens (FUN_0052e4b8). When the restriction comes on, the
+    front view is closed, whether it was opened by hand or automatically.
+    The speed behind restriction 8 is OPEN.
+  * The camera service can also open or close it directly (ActivateStatus index 2, FUN_002b15b0).
+  * Reverse: ActivateStatus index 0 opens screen 0x1D in a different layer, the main-camera interrupt
+    (0x10), and does not close the front view (FUN_0053b1d0). The camera detector's display choice
+    (FUN_0016da88) tests rear first, then multi-view, then LaneWatch; front / corner are not in it.
+    INFERRED-strong: rear takes over the display and the front view is still there afterwards.
+  * No screen showing front and rear together was found. A picture-in-picture display state exists
+    (UIDisplay_SwitchStateDrawPinPOn); its user was not traced.
 
 NEXT STEPS
 ----------
