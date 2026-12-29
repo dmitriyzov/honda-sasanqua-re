@@ -59,19 +59,24 @@ in code. Themed images come in five files, suffix _01.._05.
 * FUN_0036c63c (a palette diagnostic screen) saves prevColorVariation, forces column 0, and
   FUN_0036c7a8 restores it.
 
-Making silver selectable (ideas, none built or tested):
-  a. Replace PURPLE with silver, data only: in initDB.dat rewrite each _04 path cell of the
-     five-cell rows to its _05 name (same length, in place), copy column 4's values into
-     column 3 of Parts__ButtonBackgroundColor and IndexColorDB (cell format OPEN), and change
-     the English "PURPLE" label text to "SILVER" (same length; the initDB string at 0x20615c
-     is the candidate, OPEN). No code change: saved value 3 still means "column 3".
-     Side effect: the voice-recognition look no longer differs from the theme.
-     OPEN: whether initDB.dat has its own integrity check (its header has two unexplained
-     words); the MEF section checksums are handled by mef_repack.
-  b. A real fifth row: the menu list size (4), the row->saved remap in FUN_002e8484, the
-     boot remap in FUN_00528564 (which maps 4 to Blue), and the popup layout for a fifth
-     button all need changing. Much more work than (a).
-  Either way it is a flash, so the dump-first rule in 11-safety-and-recovery.md applies.
+Making silver selectable: BUILT 2026-12-28 as a data-only patch, not flashed. See
+patches/silver-theme/README.md. It copies column 4 over column 3 in the five tables, so the
+menu's purple row shows silver. A real fifth row would need the menu list size (4), the
+row->saved remap in FUN_002e8484, the boot remap in FUN_00528564 (which maps 4 to Blue) and the
+popup layout changed.
+
+initDB.dat format (MEASURED from the loader, EBLib FUN_41320cd4):
+  +0 u16 table count (150), u16 version/unit bits; +4 name pool offset A (name = A + 16*i,
+  ASCII); +8 string pool offset W (string = W + 4*i, UTF-16). Tables start at +0xc, end to end:
+  u32 name; u16 kind, u16 row stride; u16 rows, u16 columns; column types (one nibble each,
+  2 = string index, 3 = colour, 6 = u16); row names if kind & 2; column names; cells.
+  u16 pairs are packed high half first in each little-endian u32. The 150 tables end exactly at
+  A. The loader maps the file and checks a format version only; there is NO checksum.
+The theme columns are named Blue, Amber, Red, Green, Gray: Honda's "Green" column holds the
+purple set, "Gray" the silver one.
+Menu label: BtnCapDB row PURPLE reads "Violet" (EN and FR) / "Violeta" (ES). The string "PURPLE"
+at 0x20615c is that row's voice-word key, not the label (corrected 2026-12-28).
+PseudoIndexColorDB also has these columns, but only the diagnostic palette editor uses it.
 
 
 3. HOME-SCREEN ICONS (MEASURED unless marked)
@@ -88,14 +93,14 @@ not connected; filled from UICommonLib setting 0xe by FUN_0018b128). Fields: +4 
     UICommonLib 0x13 is 2, 3 or 4 (meaning OPEN).
   * else, if neither sub1 nor sub2 is connected -> the slot is left EMPTY.
   * else -> ICON_COMMON_HOME_CAMERA, functionType 8, caption FRONT_CAMERA2 (sub1, front
-    camera) or BTNCAP002 (sub2, corner camera).
+    camera; Japanese text in all three languages) or BTNCAP002 (sub2, "Corner Camera").
   "rear" is never checked, so a car with only a rear camera gets no Camera icon: reverse
   shows the rear view by itself. The icon is a manual "show the front / corner / multi-view
   camera" button.
   INFERRED: the PARKING_SENCOR key draws HOME_Camera2.png (top-down car). Its key sits next
   to ICON_COMMON_HOME_CAMERA in initDB.dat just as HOME_Camera2 sits next to HOME_Camera in
   the path cells; the row link itself was not decoded.
-  See notes/Front-Camera-and-Reverse-Trace.txt for who fills ConnectionInfo (still OPEN).
+  Who fills ConnectionInfo, and from which pins: notes/Front-Camera-and-Reverse-Trace.txt, 8.
 
 Unused icons: ICON_COMMON_HOME_MIRROR_LINK, _APP_MODE and _INFORMATION_GATEWAY (images
 HOME_MirrorLink, HOME_APP, HOME_InfoGateway) exist in initDB.dat and the image archive, but

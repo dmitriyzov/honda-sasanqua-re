@@ -22,3 +22,7 @@ cebed18c08aa72f5c8fe2d9515b552e784cd20ae53f213a6b2d389c110df26be  SwUpdate-STOCK
 # 2026-12-10 - CURRENT test pair, both pass tools/mef/mef_audit.py (not flashed; dump the SD first)
 b1eb8fd6db825e554d0bfecca10cad18d08215813e10889d821bc90b3c40e82b  SwUpdate-cam5120-stalefix-v0150.mef
 db2821703fd891c45222ad6e4e87e72b470650c28a18739f8c1f3de48074e1df  SwUpdate-STOCK-rollback-v0151.mef
+
+# 2026-12-28 - silver theme pair (patches/silver-theme), both pass tools/mef/mef_audit.py (not flashed; dump the SD first)
+9344966c75917e6cba7f4f53d7ad7aea6e798c1570e50be0c6a8ac39234eada4  SwUpdate-silver-v0152.mef
+cc166e89ecb98301c1a1e231be3042441891f37d66b0664c70a5dd9eee5b199f  SwUpdate-STOCK-rollback-v0153.mef

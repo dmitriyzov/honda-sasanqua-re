@@ -207,7 +207,7 @@ The owner treats G7 = BACK LT as settled (on the iMID, 12 V on BACK LT enters vi
     OPEN: the speed threshold, and whether a manual trigger exists on a car with no camera
     button.
 
-7d. Which code fills sub1/sub2: STILL OPEN.
+7d. Which code fills sub1/sub2: STILL OPEN here, ANSWERED in section 8.
   * UICamera_Detector's start-up method (0x17f69c, disassembled with sh4dis_cap) builds and
     sends Micon requests for camera connection, MVC status and power/view mode
     (MiconMsgLib ord 611 / 615 / 616 ...). The reply class MiconMsg_CameraConnectInfo is
@@ -222,11 +222,40 @@ The owner treats G7 = BACK LT as settled (on the iMID, 12 V on BACK LT enters vi
     Candidates: the sub-CPU's 0x5300 bytes 035E (camera 2: UARTA0 link, power pin 0x6c) and
     035F (camera 3: serial "A1"/"B1" frames). Which of them is sub1 is unknown.
 
+8. HOW EACH CAMERA IS DETECTED (2026-12-28; answers 7d, corrects section 3)
+--------------------------------------------------------------------------
+Sub-CPU -> HU message 0x5300, 4 bytes. High nibble = status (9 = connected), low nibble = type.
+HU accessors (MiconMsgLib ordinals) and the setters in UICamera_DetectorHONDA (vtable 0x73c78c,
+slots 3-7) are MEASURED. That detector offsets +0x88..+0x9c are the six ConnectionInfo fields in
+order is INFERRED-strong (six in a row, 0 = connected, same defaults).
+
+  byte 1 (ord 6589/6587): status 9, type 3 -> rearWide; type 4 -> sub3; other -> rear
+  byte 2 (ord 6033/6031): status 9, type 2 -> unit (multi-view)      FUN_0016d2b8
+                          status 9, type 3 -> sub1 (front camera)    FUN_0016d310
+  byte 3 (ord 7303/7301): status 9..12, type 2 -> sub2 (corner)      FUN_0016d370
+
+How the sub-CPU decides (MEASURED, task 0x11):
+  * Rear: input pins 0x6e / 0x71 / 0x6f. No data link.
+  * Front and corner: ONE serial port, UARTA0 (serial_hal channel 6). After power-up the sub-CPU
+    probes with two message sets, one per camera kind, and goes to state 5/6 (front answered:
+    byte 2 = 0x93) or 7 (corner answered: byte 3 = 0x92). Silence for long enough marks the
+    camera lost (status 8) and it keeps probing every second.
+  * Unit: only if neither answered (state 2). It turns UARTA0 off and reads pin 0x19 as a plain
+    input. Not high, and config item 0x0e == 1 -> byte 2 = 0x92. Pin 0x19 is port 3 bit 1, which on
+    this V850 family is the UARTA0 receive line (INFERRED from the family pinout). So a multi-view
+    unit is "the receive line held low", plus a configuration value.
+  * Pin 0x6c is switched on with camera power at start-up.
+
+Connector G (NAVI_15): the only camera data terminals are G22 UNIT TO LWC and G23 LWC TO UNIT, so
+UARTA0 TX = G22 and RX = G23, and pin 0x6c = G21 LWC VCC (INFERRED; not metered).
+Rear presence is G19 CAMERA ADPT (manual). How one terminal feeds three sub-CPU inputs is OPEN.
+OPEN: whether Honda's LaneWatch camera itself answers as the "corner" camera; the baud rate and
+the message bytes the cameras must send; what config item 0x0e is and where it is set.
+
 NEXT STEPS
 ----------
   * On the car: the G7 test (section 2), now low priority.
   * Firmware:
     - the panel index -> video input mapping (display layer), to confirm 7b;
-    - the ConnectionInfo writer (7d);
     - the autoShow speed threshold (7c).
   * The task 0x29 tick period, which gives the reverse debounce in ms.

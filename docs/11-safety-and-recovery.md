@@ -32,7 +32,8 @@ version is the same as or older than the installed one, with no dialog
 ([14-update-detection.md](14-update-detection.md)). So once a test package is installed,
 the unmodified stock `SwUpdate.mef` (`014E`) is refused; the rollback must carry a strictly
 higher version than the test package. Current pair: `SwUpdate-cam5120-stalefix-v0150.mef`
-and `SwUpdate-STOCK-rollback-v0151.mef` (stock payload, SYS and LDA dropped). Re-bump the
+and `SwUpdate-STOCK-rollback-v0151.mef` (stock payload, SYS and LDA dropped); for the silver
+theme, `SwUpdate-silver-v0152.mef` and `SwUpdate-STOCK-rollback-v0153.mef`. Re-bump the
 rollback whenever a test package reaches its version. Put it on a second USB stick *before*
 flashing anything, not after. Keep the original stock file too, verified against
 `baselines/SHA256.txt`, as the source for any re-bump. Check any package with
