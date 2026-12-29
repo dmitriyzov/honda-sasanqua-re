@@ -287,7 +287,25 @@ are in the same order. They are not; FUN_0011f65c copies them in a different ord
   Reply: a frame of 3..73 bytes in the same form, or one single byte: 01 (accepted), or F0-FF
   (error code). Any of these during the probe marks the camera as present.
 
-OPEN: what config item 0x0e is and where it is set; the voltage level; frame bytes 5-10 of the
+8f. Config item 0x0e, the "front camera fitted" value (2026-12-28)
+  * Reader FUN_000cc44c(0x0e) returns the byte at 0x03FFE16C. Only the camera code asks for it, and
+    only the value 1 enables the front-camera test. (MEASURED)
+  * The byte is offset 0x34 of a 0x50-byte structure at 0x03FFE138, record 0 of the sub-CPU's
+    EEPROM record table (0x1F890: EEPROM offset 0x800, length 0x4F). So it is EEPROM byte 0x834.
+    (Table and pointer MEASURED; "byte 0 of the record = byte 0 of the structure" INFERRED.)
+  * Factory default, copied from ROM 0x221E4 when the task initialises (FUN_000cc3f8) or when the
+    record has to be rebuilt (0xcc414): 0 = no front camera.
+  * No code in the sub-CPU image sets this byte by name, and the head unit has no message for it. It
+    is written as raw EEPROM data, presumably at the factory or when an accessory camera is set up.
+  * The image has one way to write it: a service menu ("SWMENU") with an "EEPROM" page
+    (FUN_00101114): 4-digit address, 2-digit value, read / write, not limited to any range. The
+    head unit shows it through RequestSysComDebugDisplay (0x6132), ...Ctrl (0x6133, keys) and
+    SysComDebugDisplayInfo (0x6131, text).
+  * The value in the owner's unit is unknown. Reading 0x834 there would show it. Do not write to it:
+    the record has checks (not decoded), and other bytes in it select the vehicle and equipment.
+  * RequestFileExtEEPROMWrite (0x7292) exists in MiconMsgLib, but this sub-CPU has no route for it.
+
+OPEN: the EEPROM record's check bytes; how a user opens the service menu; the voltage level; frame bytes 5-10 of the
 LaneWatch replies. Static analysis only: no camera has been captured on the wire.
 
 NEXT STEPS
