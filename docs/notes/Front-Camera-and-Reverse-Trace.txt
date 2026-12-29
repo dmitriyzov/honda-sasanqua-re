@@ -99,7 +99,7 @@ Head unit (MEASURED):
     (sCamera::ParkingSensorInfo, ObstacleDetectionInfo) are also served by this detector, so
     the frames may belong to those rather than to cameras.
 
-INFERRED from the above: front and corner cameras are "sub" cameras. They announce
+(Superseded by section 8.) INFERRED: front and corner cameras are "sub" cameras. They announce
 themselves over a data link (the sub-CPU's serial paths, or B-CAN), not over a presence pin
 like the rear camera. Their video most likely comes in on the LaneWatch input G20 (the HMI
 names "LaneWatch_InterruptSubCamera", "...NotConnect_InterruptSubCamera" treat LaneWatch as a
@@ -222,35 +222,73 @@ The owner treats G7 = BACK LT as settled (on the iMID, 12 V on BACK LT enters vi
     Candidates: the sub-CPU's 0x5300 bytes 035E (camera 2: UARTA0 link, power pin 0x6c) and
     035F (camera 3: serial "A1"/"B1" frames). Which of them is sub1 is unknown.
 
-8. HOW EACH CAMERA IS DETECTED (2026-12-28; answers 7d, corrects section 3)
---------------------------------------------------------------------------
-Sub-CPU -> HU message 0x5300, 4 bytes. High nibble = status (9 = connected), low nibble = type.
-HU accessors (MiconMsgLib ordinals) and the setters in UICamera_DetectorHONDA (vtable 0x73c78c,
-slots 3-7) are MEASURED. That detector offsets +0x88..+0x9c are the six ConnectionInfo fields in
-order is INFERRED-strong (six in a row, 0 = connected, same defaults).
+8. HOW EACH CAMERA IS DETECTED, AND WHAT IT MUST SAY (2026-12-28)
+----------------------------------------------------------------
+Answers 7d and corrects section 3. An earlier version of this section (commit ba7ed2d) had
+front, corner, LaneWatch and unit swapped: it assumed the detector fields and ConnectionInfo
+are in the same order. They are not; FUN_0011f65c copies them in a different order.
 
-  byte 1 (ord 6589/6587): status 9, type 3 -> rearWide; type 4 -> sub3; other -> rear
-  byte 2 (ord 6033/6031): status 9, type 2 -> unit (multi-view)      FUN_0016d2b8
-                          status 9, type 3 -> sub1 (front camera)    FUN_0016d310
-  byte 3 (ord 7303/7301): status 9..12, type 2 -> sub2 (corner)      FUN_0016d370
+8a. The mapping (MEASURED)
+  0x5300 payload byte (status nibble 9 = connected | type nibble) -> detector field
+  (UICamera_DetectorHONDA slots 3-7) -> ConnectionInfo field (FUN_0011f65c):
+    byte 1 type 3 / other   +0x8c / +0x88   -> +8 rearWide / +4 rear
+    byte 1 type 4           +0x9c           -> +0x0c unit   MULTI-VIEW CAMERA
+    byte 2 type 2           +0x90           -> +0x10 sub1   FRONT
+    byte 2 type 3           +0x94           -> +0x14 sub2   CORNER
+    byte 3 type 2           +0x98           -> +0x18 sub3   LANEWATCH (status 9..12 accepted)
+  Independent confirmation that sub3 is LaneWatch: the LaneWatch screens test sub3
+  (FUN_005303a4, FUN_0053a78c -> IstExitLaneWatch); the sub-CPU accepts RequestLWCAimingStart /
+  RequestLWCMarkerStart (wire 0x53C5 / 0x53C6) only if camera 3 answered, and carries them out
+  with camera 3's message set. RequestCCViewAdjust (0x538A) needs camera 2: "CC" = corner camera.
+  So the LaneWatch camera is NOT the "corner" camera, and the home-screen Camera slot, which
+  tests only unit / sub1 / sub2, stays empty on a LaneWatch car.
 
-How the sub-CPU decides (MEASURED, task 0x11):
-  * Rear: input pins 0x6e / 0x71 / 0x6f. No data link.
-  * Front and corner: ONE serial port, UARTA0 (serial_hal channel 6). After power-up the sub-CPU
-    probes with two message sets, one per camera kind, and goes to state 5/6 (front answered:
-    byte 2 = 0x93) or 7 (corner answered: byte 3 = 0x92). Silence for long enough marks the
-    camera lost (status 8) and it keeps probing every second.
-  * Unit: only if neither answered (state 2). It turns UARTA0 off and reads pin 0x19 as a plain
-    input. Not high, and config item 0x0e == 1 -> byte 2 = 0x92. Pin 0x19 is port 3 bit 1, which on
-    this V850 family is the UARTA0 receive line (INFERRED from the family pinout). So a multi-view
-    unit is "the receive line held low", plus a configuration value.
-  * Pin 0x6c is switched on with camera power at start-up.
+8b. What the sub-CPU looks at (MEASURED code; terminal names INFERRED)
+  * Rear: input 0x6e (type 3) or 0x71 (type 2), active low, no data.
+  * Multi-view unit: input 0x6f, active low, no data, and only if neither rear input is active.
+    Its partner input 0x70 is the CameraMVCStatusInfo state (0x5303). Neither uses the serial
+    link. Which connector terminals 0x6f / 0x70 reach is OPEN: NAVI_15 names none for a
+    multi-view unit.
+  * LaneWatch, corner, front share ONE UART, UARTA0: P30 = TX, P31 = RX (serial_hal channel 6
+    sets those port-3 bits). About 300 ms after camera power (output 0x6c) comes on, the sub-CPU
+    sends the LaneWatch probe, then the corner probe (or the other way round when the last known
+    camera was a corner one). If neither answers it switches the UART off and reads P31 as a
+    plain input: not high, and config item 0x0e == 1, means FRONT camera. No data needed.
+  * G22 UNIT TO LWC / G23 LWC TO UNIT are the LaneWatch data terminals (manual), and LaneWatch
+    is on UARTA0, so UARTA0 = G22 / G23 is INFERRED-strong. That corner and front cameras would
+    be wired to the same terminals follows only from the shared UART: no manual shows it.
 
-Connector G (NAVI_15): the only camera data terminals are G22 UNIT TO LWC and G23 LWC TO UNIT, so
-UARTA0 TX = G22 and RX = G23, and pin 0x6c = G21 LWC VCC (INFERRED; not metered).
-Rear presence is G19 CAMERA ADPT (manual). How one terminal feeds three sub-CPU inputs is OPEN.
-OPEN: whether Honda's LaneWatch camera itself answers as the "corner" camera; the baud rate and
-the message bytes the cameras must send; what config item 0x0e is and where it is set.
+8c. Line settings (MEASURED registers; baud INFERRED from a 32 MHz clock)
+  UA0CTL0 = 0xF2 (8 data bits, no parity, 1 stop, LSB first), CTL1 = 3, CTL2 = 0xCF:
+  32 MHz / 8 / (2 x 207) = 9662, i.e. 9600 baud. Voltage level on the wire: OPEN.
+  The head unit always talks first. Reply timeout 100 ms, 4 attempts.
+
+8d. LaneWatch message set (MEASURED): ASCII
+  02 | LEN (2 hex chars = total - 2) | CMD (2 chars) | data... | "BS" | SUM (2 hex chars) | 03
+  SUM = low byte of the sum of everything between the 02 and SUM. Total 12..30 bytes. Checked
+  against three complete frames stored in the image.
+    probe / keep-alive   02 "0AB000BSD8" 03
+    set view + options   "A0" + 2 hex digits      aiming / marker steps   "C0" / "80" / "C2"
+    read camera data     "B2" + 40, 41, 42 (3 x 12 bytes)
+  Replies carry the request code + 1: B0 -> B1, A0 -> A1, C0 -> C1, 80 -> 81, C2 -> C3,
+  B2 -> B3, C4 -> C5. "91" is rejected.
+  Data starts at frame byte 11; bytes 5-10 are not checked (meaning OPEN):
+    B1: byte 11 = '0' normal; anything else = status 0xA (still "connected" to the HU)
+    A1: bytes 11-12, a hex byte: 0xC0 fault bits, 0x20 option, low nibble = view
+  To be DETECTED, any valid frame during the probe is enough. To STAY detected it must keep
+  answering; the head unit then sends A0 and reads the B2 data.
+
+8e. Corner-camera message set (MEASURED): binary
+  LEN (total bytes) | CMD | data... | SUM (low byte of the sum of all previous bytes)
+    probe                06 03 00 FA 02 05      (read 2 bytes at 0x00FA)
+    unlock commands      07 00 "CAEN" 1E        also CADS, WREN, WRDS, MKEN, MKDS
+    view                 07 01 38 00 00 01 SUM  / 07 02 38 00 ...
+    read / write         06 03 addr addr 02 SUM / 07 04 addr addr data data SUM
+  Reply: a frame of 3..73 bytes in the same form, or one single byte: 01 (accepted), or F0-FF
+  (error code). Any of these during the probe marks the camera as present.
+
+OPEN: what config item 0x0e is and where it is set; the voltage level; frame bytes 5-10 of the
+LaneWatch replies. Static analysis only: no camera has been captured on the wire.
 
 NEXT STEPS
 ----------

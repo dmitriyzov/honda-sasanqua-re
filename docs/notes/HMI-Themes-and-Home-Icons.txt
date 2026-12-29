@@ -101,6 +101,7 @@ not connected; filled from UICommonLib setting 0xe by FUN_0018b128). Fields: +4 
   to ICON_COMMON_HOME_CAMERA in initDB.dat just as HOME_Camera2 sits next to HOME_Camera in
   the path cells; the row link itself was not decoded.
   Who fills ConnectionInfo, and from which pins: notes/Front-Camera-and-Reverse-Trace.txt, 8.
+  LaneWatch is sub3, which this slot does not test, so a LaneWatch camera adds no icon.
 
 Unused icons: ICON_COMMON_HOME_MIRROR_LINK, _APP_MODE and _INFORMATION_GATEWAY (images
 HOME_MirrorLink, HOME_APP, HOME_InfoGateway) exist in initDB.dat and the image archive, but
