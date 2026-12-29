@@ -299,13 +299,13 @@ are in the same order. They are not; FUN_0011f65c copies them in a different ord
     is written as raw EEPROM data, presumably at the factory or when an accessory camera is set up.
   * The image has one way to write it: a service menu ("SWMENU") with an "EEPROM" page
     (FUN_00101114): 4-digit address, 2-digit value, read / write, not limited to any range. The
-    head unit shows it through RequestSysComDebugDisplay (0x6132), ...Ctrl (0x6133, keys) and
-    SysComDebugDisplayInfo (0x6131, text).
+    head unit side is Diag.exe, the only program that uses RequestSysComDebugDisplay (0x6132),
+    ...Ctrl (0x6133) and SysComDebugDisplayInfo (0x6131, the text). Which Diag screen it is: OPEN.
   * The value in the owner's unit is unknown. Reading 0x834 there would show it. Do not write to it:
     the record has checks (not decoded), and other bytes in it select the vehicle and equipment.
   * RequestFileExtEEPROMWrite (0x7292) exists in MiconMsgLib, but this sub-CPU has no route for it.
 
-OPEN: the EEPROM record's check bytes; how a user opens the service menu; the voltage level; frame bytes 5-10 of the
+OPEN: the EEPROM record's check bytes; how to reach the service menu from Diag.exe's screens; the voltage level; frame bytes 5-10 of the
 LaneWatch replies. Static analysis only: no camera has been captured on the wire.
 
 NEXT STEPS
